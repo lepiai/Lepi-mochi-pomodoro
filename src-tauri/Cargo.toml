@@ -1,0 +1,51 @@
+[package]
+name = "mochi-pomodoro"
+version = "0.2.0"
+description = "团子番茄 · 桌面宠物番茄钟（乐皮ai 出品）"
+authors = ["乐皮ai"]
+edition = "2021"
+
+[lib]
+name = "mochi_pomodoro_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+chrono = "0.4"
+tokio = { version = "1", features = ["time"] }
+kothok-edge-tts = "0.2"
+rodio = { version = "0.21", features = ["mp3"] }
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+arboard = "3.4"
+
+# 划词翻译：全局鼠标监听 + 模拟 Ctrl+C 复制选中的文本
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_DataExchange",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Edge 在线语音：本地 vendor 版本把 Sec-MS-GEC 升级到 v2 签名（上游 0.2.10 仍是 v1，
+# 会稳定返回 403）。详见 vendor/kothok-edge-tts/src/auth.rs 顶部说明。
+[patch.crates-io]
+kothok-edge-tts = { path = "vendor/kothok-edge-tts" }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time"] }
+tokio-tungstenite = "0.24"
+futures-util = "0.3"
+sha2 = "0.10"
+rand = "0.8"

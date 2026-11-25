@@ -1,0 +1,1003 @@
+:root {
+  font-family: "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  color: #5a4038;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+/* ===== 桌宠窗口 ===== */
+.pet-window {
+  --halo: #ef6f63;
+  --pet-scale: 1;
+  --pet-opacity: 0.96;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-bottom: 8px;
+  opacity: var(--pet-opacity);
+}
+
+.pet-window[data-phase="short_break"],
+.pet-window[data-phase="long_break"] {
+  --halo: #48b3a3;
+}
+
+.pet-halo {
+  position: absolute;
+  left: 50%;
+  bottom: 34px;
+  width: 236px;
+  height: 208px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 60%,
+    color-mix(in srgb, var(--halo) 30%, transparent) 0%,
+    color-mix(in srgb, var(--halo) 12%, transparent) 46%,
+    transparent 70%
+  );
+  filter: blur(12px);
+  opacity: 0.75;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ===== 台词气泡 ===== */
+.speech-bubble {
+  position: absolute;
+  /* 悬浮在宠物头顶上方（底部锚定，气泡变高时向上生长，与头顶间距恒定） */
+  bottom: 61%;
+  left: 50%;
+  z-index: 20;
+  max-width: 252px;
+  padding: 9px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(227, 184, 155, 0.55);
+  background: rgba(255, 252, 246, 0.95);
+  box-shadow:
+    0 12px 26px rgba(120, 70, 50, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  font-size: 12.5px;
+  line-height: 1.55;
+  letter-spacing: 0.2px;
+  text-align: center;
+  width: max-content;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -6px) scale(0.96);
+  transition:
+    opacity 0.26s ease,
+    transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.speech-bubble.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.speech-bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 9px;
+  height: 9px;
+  background: rgba(255, 252, 246, 0.95);
+  border-right: 1px solid rgba(227, 184, 155, 0.55);
+  border-bottom: 1px solid rgba(227, 184, 155, 0.55);
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 0 0 3px 0;
+}
+
+/* ===== 快捷启动菜单（入口在右键菜单） ===== */
+.launch-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 31;
+}
+
+.launch-menu {
+  position: absolute;
+  top: 140px;
+  right: 12px;
+  z-index: 32;
+  width: 150px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(48, 36, 31, 0.92);
+  box-shadow: 0 10px 24px rgba(60, 30, 20, 0.32);
+  backdrop-filter: blur(4px);
+  animation: launch-menu-in 0.18s ease both;
+}
+
+@keyframes launch-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.launch-menu .launch-title {
+  padding: 2px 6px 5px;
+  font-size: 9.5px;
+  letter-spacing: 0.5px;
+  color: rgba(255, 246, 238, 0.6);
+}
+
+.launch-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #fff;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.launch-menu button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.launch-menu .launch-settings {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 246, 238, 0.75);
+  font-size: 10px;
+}
+
+.launch-menu .launch-error {
+  padding: 4px 8px 2px;
+  font-size: 9.5px;
+  color: #ffb4a8;
+  white-space: normal;
+}
+
+/* ===== 调试用动作预览（上线前整块删除） ===== */
+.debug-panel {
+  position: absolute;
+  left: 56px;
+  right: 58px;
+  bottom: 8px;
+  z-index: 31;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(48, 36, 31, 0.9);
+  box-shadow: 0 10px 24px rgba(60, 30, 20, 0.3);
+  backdrop-filter: blur(4px);
+}
+
+.debug-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 10px;
+  color: rgba(255, 246, 238, 0.72);
+}
+
+.debug-close {
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  color: rgba(255, 246, 238, 0.72);
+  cursor: pointer;
+}
+
+.debug-close:hover {
+  color: #fff;
+}
+
+.debug-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.debug-grid button {
+  padding: 5px 2px;
+  border-radius: 6px;
+  font-size: 9.5px;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.debug-grid button:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* ===== 角色舞台 ===== */
+.pet-stage {
+  position: relative;
+  z-index: 2;
+  width: 240px;
+  height: 240px;
+  transform: scale(var(--pet-scale));
+  transform-origin: bottom center;
+  cursor: grab;
+  touch-action: none;
+  animation: pet-enter 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.pet-stage:active {
+  cursor: grabbing;
+}
+
+.pet-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+@keyframes pet-enter {
+  from {
+    opacity: 0;
+    transform: scale(var(--pet-scale)) translateY(10px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(var(--pet-scale)) translateY(0);
+  }
+}
+
+/* 呼吸 / 尾巴 / 眨眼 */
+.pet-body {
+  transform-box: view-box;
+  transform-origin: 120px 224px;
+  animation: breathe 4.6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.016, 1.03);
+  }
+}
+
+.tail {
+  transform-box: view-box;
+  transform-origin: 176px 206px;
+  animation: wag 3.8s ease-in-out infinite;
+}
+
+@keyframes wag {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(9deg);
+  }
+}
+
+.ground-shadow {
+  transform-box: view-box;
+  transform-origin: 120px 229px;
+  animation: shadow-pulse 4.6s ease-in-out infinite;
+}
+
+@keyframes shadow-pulse {
+  0%,
+  100% {
+    transform: scale(1, 1);
+    opacity: 0.2;
+  }
+  50% {
+    transform: scale(1.05, 1.08);
+    opacity: 0.26;
+  }
+}
+
+.eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 6.4s infinite;
+}
+
+@keyframes blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.08);
+  }
+  97% {
+    transform: scaleY(1);
+  }
+}
+
+/* 专注姿态：番茄与头带出现 */
+.focus-prop {
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 120px 203px;
+  transition: opacity 0.35s ease;
+}
+
+.pet-window[data-phase="focus"] .focus-prop {
+  opacity: 1;
+  animation: prop-float 3.2s ease-in-out infinite;
+}
+
+@keyframes prop-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+/* 休息姿态：伸懒腰 + zzz */
+.stretch-arms {
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 120px 210px;
+  transition: opacity 0.4s ease;
+}
+
+.pet-window[data-phase="short_break"] .stretch-arms,
+.pet-window[data-phase="long_break"] .stretch-arms {
+  opacity: 1;
+  animation: arms-stretch 3.6s ease-in-out infinite;
+}
+
+@keyframes arms-stretch {
+  0%,
+  100% {
+    transform: rotate(-2deg) translateY(0);
+  }
+  40% {
+    transform: rotate(0deg) translateY(-3px);
+  }
+}
+
+.pet-window[data-phase="short_break"] .pet-body,
+.pet-window[data-phase="long_break"] .pet-body {
+  animation: body-stretch 4.2s ease-in-out infinite;
+}
+
+@keyframes body-stretch {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  35% {
+    transform: scale(1.025, 1.055) translateY(-2px);
+  }
+  60% {
+    transform: scale(1.005, 1.01);
+  }
+}
+
+.sleep-prop {
+  opacity: 0;
+}
+
+.pet-window[data-phase="short_break"] .sleep-prop,
+.pet-window[data-phase="long_break"] .sleep-prop {
+  opacity: 1;
+}
+
+.sleep-prop text {
+  transform-box: fill-box;
+  animation: zzz-drift 3s ease-in-out infinite;
+}
+
+.sleep-prop text:nth-child(2) {
+  animation-delay: 0.6s;
+}
+
+.sleep-prop text:nth-child(3) {
+  animation-delay: 1.2s;
+}
+
+@keyframes zzz-drift {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  35% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-9px);
+  }
+}
+
+/* 庆祝 / 摸头 */
+.celebrate-prop,
+.pat-prop {
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 120px 120px;
+}
+
+/* 庆祝的起伏已经由序列帧承担，舞台不再叠加整图 hop，否则两层运动会打架 */
+.pet-stage[data-pose="celebrate"] .celebrate-prop {
+  animation: star-pop 2.4s ease-out;
+}
+
+@keyframes star-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) rotate(-8deg);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1.08) rotate(0deg);
+  }
+  70% {
+    opacity: 0.9;
+    transform: scale(1) rotate(5deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.05) rotate(8deg);
+  }
+}
+
+.pet-stage[data-pose="pat"] {
+  animation: squish 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes squish {
+  0%,
+  100% {
+    transform: scale(var(--pet-scale)) scale(1, 1);
+  }
+  35% {
+    transform: scale(var(--pet-scale)) scale(1.04, 0.94) translateY(2px);
+  }
+  65% {
+    transform: scale(var(--pet-scale)) scale(0.98, 1.03) translateY(-2px);
+  }
+}
+
+.pet-stage[data-pose="pat"] .pat-prop {
+  animation: heart-float 1s ease-out;
+}
+
+@keyframes heart-float {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.8);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px) scale(1.05);
+  }
+}
+
+/* ===== 底部计时条 ===== */
+.timer-plate {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 181, 150, 0.55);
+  background: linear-gradient(
+    150deg,
+    rgba(255, 253, 247, 0.92),
+    rgba(255, 240, 228, 0.84)
+  );
+  box-shadow:
+    0 8px 22px rgba(130, 80, 60, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  color: #71534a;
+  cursor: pointer;
+  /* 默认隐藏，鼠标悬停到桌宠窗口才浮现（保留占位，只切透明度） */
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.pet-window:hover .timer-plate {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.timer-plate:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 10px 26px rgba(130, 80, 60, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.timer-plate:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.phase-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef6f63;
+  box-shadow: 0 0 0 3px rgba(239, 111, 99, 0.16);
+}
+
+.phase-dot.phase-short_break,
+.phase-dot.phase-long_break {
+  background: #48b3a3;
+  box-shadow: 0 0 0 3px rgba(72, 179, 163, 0.16);
+}
+
+.plate-phase {
+  letter-spacing: 0.6px;
+  opacity: 0.85;
+}
+
+.plate-time {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4px;
+  color: #d9604f;
+  transition: opacity 0.2s ease;
+}
+
+.pet-window[data-phase="short_break"] .plate-time,
+.pet-window[data-phase="long_break"] .plate-time {
+  color: #2e9a8a;
+}
+
+.plate-time.is-paused {
+  opacity: 0.45;
+}
+
+.cycle-dots {
+  display: flex;
+  gap: 3px;
+  padding-left: 2px;
+}
+
+.cycle-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(160, 120, 100, 0.28);
+}
+
+.cycle-dots i.filled {
+  background: var(--halo);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--halo) 55%, transparent);
+}
+
+/* ===== Lepi 位图形象：整图变换 + 阶段叠加层 ===== */
+.pet-stage[data-skin="lepi"] {
+  width: 168px;
+  height: 240px;
+}
+
+.pet-window[data-skin="lepi"] .pet-halo {
+  width: 196px;
+  height: 238px;
+  bottom: 40px;
+}
+
+.lepi-pet {
+  position: absolute;
+  inset: 0;
+}
+
+.lepi-shadow {
+  position: absolute;
+  left: 47.2%;
+  bottom: 1px;
+  width: 106px;
+  height: 15px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(92, 64, 50, 0.34) 0%,
+    rgba(92, 64, 50, 0.16) 52%,
+    transparent 72%
+  );
+  filter: blur(2px);
+  animation: lepi-shadow 5.2s ease-in-out infinite;
+}
+
+@keyframes lepi-shadow {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(1, 1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateX(-50%) scale(1.05, 0.92);
+    opacity: 0.74;
+  }
+}
+
+/* 浮沉 + 轻微摇摆：只动 transform，不触发位图重绘 */
+.lepi-float {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transform-origin: 50% 100%;
+  will-change: transform;
+  animation: lepi-bob 5.2s ease-in-out infinite;
+}
+
+.lepi-img {
+  height: 100%;
+  width: auto;
+  display: block;
+  transform-origin: 50% 100%;
+  will-change: transform;
+  animation: lepi-breathe 3.8s ease-in-out infinite;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* 向上拖拽：举手版画布为 544x800，其余人形态资产为 440x620。
+   桌宠按画布高度等比显示，若不补偿整体会缩小 620/800≈0.78；
+   这里把图片高度放大到 129%，底边仍贴着舞台底部，举起的手向上溢出到窗口留白里。 */
+.lepi-pet.is-human[data-drag="up"] .lepi-img {
+  height: 129%;
+}
+
+
+
+@keyframes lepi-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-0.5deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(0.6deg);
+  }
+}
+
+@keyframes lepi-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.008, 1.014);
+  }
+}
+
+/* 休息：更慢的困倦侧倾 + 深呼吸 */
+.pet-window[data-phase="short_break"] .lepi-float,
+.pet-window[data-phase="long_break"] .lepi-float {
+  animation: lepi-doze 6.6s ease-in-out infinite;
+}
+
+.pet-window[data-phase="short_break"] .lepi-img,
+.pet-window[data-phase="long_break"] .lepi-img {
+  animation-duration: 6.2s;
+}
+
+@keyframes lepi-doze {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.2deg) scale(1, 1);
+  }
+  50% {
+    transform: translateY(3px) rotate(-2.4deg) scale(1.006, 0.988);
+  }
+}
+
+/* 奔跑/摇尾：序列帧本身带起伏与步态，关掉浮沉/呼吸两层整图动画，避免叠加成抖动 */
+.pet-window[data-phase="short_break"] .lepi-pet.is-motion .lepi-float,
+.pet-window[data-phase="long_break"] .lepi-pet.is-motion .lepi-float,
+.pet-window[data-phase="short_break"] .lepi-pet.is-motion .lepi-img,
+.pet-window[data-phase="long_break"] .lepi-pet.is-motion .lepi-img {
+  animation: none;
+}
+
+.lepi-pet.is-motion .lepi-zzz {
+  opacity: 0 !important;
+  transition: none;
+}
+
+/* 序列帧（趴睡呼吸/左顾右盼/欢呼）：帧内已经带运动，关掉整图浮沉与呼吸，
+   否则两层运动会叠成抖动。zzz 仍然显示，趴睡时需要它。 */
+.pet-window .lepi-pet.is-frames .lepi-float,
+.pet-window .lepi-pet.is-frames .lepi-img {
+  animation: none;
+}
+
+.pet-window[data-skin="lepi"][data-phase="short_break"] .lepi-shadow,
+.pet-window[data-skin="lepi"][data-phase="long_break"] .lepi-shadow {
+  animation-duration: 6.6s;
+}
+
+/* 专注：脚边的小番茄（整图不能改姿态，用它承接"正在专注"的表达） */
+.lepi-tomato {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  opacity: 0;
+  transform: translateY(5px) scale(0.9);
+  transition: opacity 0.36s ease, transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+  pointer-events: none;
+}
+
+.pet-window[data-phase="focus"] .lepi-tomato {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  animation: lepi-tomato-bob 3.4s ease-in-out infinite;
+}
+
+@keyframes lepi-tomato-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(3deg);
+  }
+}
+
+/* 休息：zzz */
+.lepi-zzz {
+  position: absolute;
+  top: 26px;
+  right: 2px;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+
+.pet-window[data-phase="short_break"] .lepi-zzz,
+.pet-window[data-phase="long_break"] .lepi-zzz {
+  opacity: 1;
+}
+
+.lepi-zzz i {
+  display: block;
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: normal;
+  line-height: 1;
+  color: #3fa897;
+  opacity: 0;
+  animation: lepi-zzz 3.2s ease-in-out infinite;
+}
+
+.lepi-zzz i:nth-child(1) {
+  font-size: 15px;
+  margin-left: 10px;
+}
+
+.lepi-zzz i:nth-child(2) {
+  font-size: 12px;
+  margin-left: 20px;
+  animation-delay: 0.7s;
+}
+
+.lepi-zzz i:nth-child(3) {
+  font-size: 9px;
+  margin-left: 30px;
+  animation-delay: 1.4s;
+}
+
+@keyframes lepi-zzz {
+  0% {
+    opacity: 0;
+    transform: translate(-2px, 5px) rotate(-6deg);
+  }
+  35% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(2px, -10px) rotate(6deg);
+  }
+}
+
+/* 庆祝 / 摸头的叠加层：与 SVG 版共用同一套关键帧 */
+.lepi-stars,
+.lepi-hearts {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: 50% 38%;
+}
+
+.pet-stage[data-pose="celebrate"] .lepi-stars {
+  animation: star-pop 2.4s ease-out;
+}
+
+.pet-stage[data-pose="pat"] .lepi-hearts {
+  animation: heart-float 1s ease-out;
+  transform-origin: 50% 45%;
+}
+
+/* ===== 右键菜单（变身 / 设置） ===== */
+.ctx-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 33;
+}
+
+.ctx-menu {
+  position: absolute;
+  z-index: 34;
+  min-width: 132px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(48, 36, 31, 0.92);
+  box-shadow: 0 10px 24px rgba(60, 30, 20, 0.32);
+  backdrop-filter: blur(4px);
+  animation: launch-menu-in 0.16s ease both;
+}
+
+.ctx-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  text-align: left;
+  white-space: nowrap;
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ctx-menu button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.ctx-menu .ctx-transform {
+  color: #ffd9a0;
+  font-weight: 600;
+}
+
+.ctx-menu .ctx-settings {
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 246, 238, 0.78);
+}
+
+/* ===== 变身特效：忍术烟雾 + 3D 翻转，遮罩狗↔人画风切换 ===== */
+.lepi-transform {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* 变身瞬间整只宠物做一次 3D 翻转，侧面（90°/270°）自然挡住切换点 */
+.pet-window .lepi-pet.lepi-transforming .lepi-float {
+  animation: lt-spin 0.56s cubic-bezier(0.4, 0, 0.2, 1);
+  transform-origin: 50% 50%;
+  backface-visibility: hidden;
+}
+
+@keyframes lt-spin {
+  0% {
+    transform: rotateY(0deg) scale(1);
+  }
+  50% {
+    transform: rotateY(180deg) scale(0.82);
+  }
+  100% {
+    transform: rotateY(360deg) scale(1);
+  }
+}
+
+/* 忍术烟幕：多团灰白云雾从中心向外鼓胀、上飘、消散 */
+.lepi-transform .lt-smoke {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 55%,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(226, 232, 242, 0.88) 34%,
+    rgba(182, 192, 210, 0.45) 60%,
+    rgba(150, 162, 182, 0) 76%
+  );
+  filter: blur(3px);
+  opacity: 0;
+  animation: lt-smoke 0.6s ease-out forwards;
+}
+
+@keyframes lt-smoke {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.25);
+  }
+  28% {
+    opacity: 0.95;
+  }
+  60% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(3.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-body,
+  .tail,
+  .eye,
+  .ground-shadow,
+  .sleep-prop text,
+  .pet-stage,
+  .speech-bubble,
+  .lepi-float,
+  .lepi-img,
+  .lepi-shadow,
+  .lepi-tomato,
+  .lepi-zzz i,
+  .lepi-stars,
+  .lepi-hearts,
+  .lepi-transform .lt-smoke,
+  .lepi-pet.lepi-transforming .lepi-float {
+    animation: none !important;
+    transition: none !important;
+  }
+}
