@@ -144,6 +144,38 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
+/// 桌宠窗口的逻辑尺寸：随缩放设置等比放大。
+/// CSS 里角色用 transform: scale(pet.scale) 放大，若窗口尺寸不跟着变大，
+/// 举手帧（再 ×1.29）会超出窗口顶部被裁切。两者同步放大则相对占比恒定。
+pub(crate) fn pet_logical_size(scale: f64) -> (f64, f64) {
+    let s = scale.clamp(0.7, 1.3);
+    (300.0 * s, 380.0 * s)
+}
+
+/// 把桌宠窗口左上角限制在当前显示器内，至少保留 40% 宽高可见，
+/// 防止被拖到屏幕外后鼠标再也抓不回来。入参/返回均为物理像素。
+pub(crate) fn clamp_pet_position(win: &tauri::WebviewWindow, x: i32, y: i32) -> (i32, i32) {
+    let Ok(Some(monitor)) = win.current_monitor() else {
+        return (x, y);
+    };
+    let mp = monitor.position();
+    let ms = monitor.size();
+    let Ok(ws) = win.outer_size() else {
+        return (x, y);
+    };
+    let (w, h) = (ws.width as i32, ws.height as i32);
+    let (left, top) = (mp.x, mp.y);
+    let (right, bottom) = (mp.x + ms.width as i32, mp.y + ms.height as i32);
+    let keep_x = (w as f64 * 0.4).round() as i32;
+    let keep_y = (h as f64 * 0.4).round() as i32;
+    let (min_x, max_x) = (left - (w - keep_x), right - keep_x);
+    let (min_y, max_y) = (top - (h - keep_y), bottom - keep_y);
+    (
+        if min_x <= max_x { x.clamp(min_x, max_x) } else { left },
+        if min_y <= max_y { y.clamp(min_y, max_y) } else { top },
+    )
+}
+
 /// 桌宠窗口：记忆位置或停靠右下角
 fn setup_pet_window(app: &tauri::App) {
     let Some(win) = app.get_webview_window("pet") else {
@@ -151,19 +183,21 @@ fn setup_pet_window(app: &tauri::App) {
     };
     // 配置里的尺寸会被按物理像素创建，这里显式按逻辑像素校正，避免高 DPI 下内容被裁切
     let scale = win.scale_factor().unwrap_or(1.0);
-    let _ = win.set_size(tauri::LogicalSize::new(300.0, 380.0));
-    let saved = {
+    let (saved, pet_scale) = {
         let state = app.state::<AppState>();
-        let window = state.settings.lock().unwrap().window.clone();
-        window
+        let s = state.settings.lock().unwrap();
+        (s.window.clone(), s.pet.scale)
     };
+    let (lw, lh) = pet_logical_size(pet_scale);
+    let _ = win.set_size(tauri::LogicalSize::new(lw, lh));
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
-        let _ = win.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
+        let (x, y) = clamp_pet_position(&win, x as i32, y as i32);
+        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
         return;
     }
     if let Ok(Some(monitor)) = win.primary_monitor() {
         let msize = monitor.size();
-        let (w, h) = (300.0 * scale, 380.0 * scale);
+        let (w, h) = (lw * scale, lh * scale);
         let x = msize.width as f64 - w - 44.0 * scale;
         let y = msize.height as f64 - h - 92.0 * scale;
         let _ = win.set_position(tauri::PhysicalPosition::new(x.max(0.0), y.max(0.0)));
@@ -189,6 +223,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open_panel", "打开控制面板", true, None::<&str>)?;
     let show = MenuItem::with_id(app, "show_pet", "显示 / 隐藏桌宠", true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, "toggle_timer", "开始 / 暂停计时", true, None::<&str>)?;
+    let reset = MenuItem::with_id(app, "reset_pet_pos", "复位桌宠位置", true, None::<&str>)?;
     let about = MenuItem::with_id(app, "about", "关于团子番茄", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let menu = Menu::with_items(
@@ -197,6 +232,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             &open,
             &show,
             &toggle,
+            &reset,
             &PredefinedMenuItem::separator(app)?,
             &about,
             &PredefinedMenuItem::separator(app)?,
@@ -212,6 +248,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             "open_panel" => show_panel(app, None),
             "show_pet" => toggle_pet(app),
             "toggle_timer" => tray_toggle_timer(app),
+            "reset_pet_pos" => reset_pet_position(app),
             "about" => show_about(app),
             "quit" => quit_app(app),
             _ => {}
@@ -244,6 +281,26 @@ fn toggle_pet(app: &tauri::AppHandle) {
             }
         }
     }
+}
+
+/// 托盘「复位桌宠位置」：窗口被拖到屏幕外抓不回来时，放回主显示器右下角
+fn reset_pet_position(app: &tauri::AppHandle) {
+    let Some(win) = app.get_webview_window("pet") else {
+        return;
+    };
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let pet_scale = app.state::<AppState>().settings.lock().unwrap().pet.scale;
+    let (lw, lh) = pet_logical_size(pet_scale);
+    let _ = win.set_size(tauri::LogicalSize::new(lw, lh));
+    if let Ok(Some(monitor)) = win.primary_monitor() {
+        let msize = monitor.size();
+        let (w, h) = (lw * scale, lh * scale);
+        let x = (msize.width as f64 - w - 44.0 * scale).max(0.0);
+        let y = (msize.height as f64 - h - 92.0 * scale).max(0.0);
+        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+    let _ = win.show();
+    let _ = win.set_focus();
 }
 
 fn tray_toggle_timer(app: &tauri::AppHandle) {

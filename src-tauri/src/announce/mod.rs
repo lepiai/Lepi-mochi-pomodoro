@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use rand::Rng;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::Mutex as AsyncMutex;
 
 use crate::settings::Voice;
 use crate::AppState;
@@ -127,6 +128,10 @@ fn local_line(kind: AnnounceKind, ctx: &Context) -> String {
 static EDGE_FAIL_AT: Mutex<Option<Instant>> = Mutex::new(None);
 const EDGE_COOLDOWN: Duration = Duration::from_secs(180);
 
+/// 全局播报串行锁：阶段提醒、待办提醒、划词翻译都走 `speak`，
+/// 同一时间只允许一段语音占用音频设备，后到的排队等待，避免多段播报重叠。
+static SPEAK_LOCK: AsyncMutex<()> = AsyncMutex::const_new(());
+
 #[derive(Debug, Clone, Serialize)]
 pub struct VoiceReport {
     pub engine: String,
@@ -199,6 +204,8 @@ async fn broadcast(app: AppHandle, kind: AnnounceKind) -> Result<Option<VoiceRep
         ),
     );
 
+    // 从提示音到语音整段独占，避免多段播报的声音交叠
+    let _media_guard = SPEAK_LOCK.lock().await;
     if is_test || sound_cfg.enabled {
         let volume = sound_cfg.volume;
         let key = kind.key().to_string();
@@ -211,7 +218,7 @@ async fn broadcast(app: AppHandle, kind: AnnounceKind) -> Result<Option<VoiceRep
     }
 
     if is_test || voice_cfg.enabled {
-        match speak(&app, &text, &voice_cfg, sound_cfg.volume, is_test, false).await {
+        match speak_locked(&app, &text, &voice_cfg, sound_cfg.volume, is_test, false).await {
             Ok(report) => return Ok(Some(report)),
             Err(e) => {
                 log(&app, "ERROR", &format!("语音播报失败: {e}"));
@@ -224,8 +231,22 @@ async fn broadcast(app: AppHandle, kind: AnnounceKind) -> Result<Option<VoiceRep
     Ok(None)
 }
 
-/// 在线神经语音优先，失败才回落 Windows 本地系统语音；两条链路都写 voice.log
+/// 在线神经语音优先，失败才回落 Windows 本地系统语音；两条链路都写 voice.log。
+/// 所有外部调用都从这里进，统一排队，避免多段语音重叠。
 pub(crate) async fn speak(
+    app: &AppHandle,
+    text: &str,
+    voice: &Voice,
+    volume: f64,
+    force_edge: bool,
+    clear_bubble: bool,
+) -> Result<VoiceReport, String> {
+    let _speak_guard = SPEAK_LOCK.lock().await;
+    speak_locked(app, text, voice, volume, force_edge, clear_bubble).await
+}
+
+/// 调用方已持有 SPEAK_LOCK 时使用（阶段播报会把提示音和语音作为整段串行）
+async fn speak_locked(
     app: &AppHandle,
     text: &str,
     voice: &Voice,
@@ -356,13 +377,16 @@ pub fn spawn_remind(app: &AppHandle, text: String) {
             serde_json::json!({ "text": text, "kind": "remind" }),
         );
         log(&handle, "INFO", &format!("待办提醒播报 text={text}"));
+        let _media_guard = SPEAK_LOCK.lock().await;
         if sound_cfg.enabled {
             let volume = sound_cfg.volume;
             let _ = tauri::async_runtime::spawn_blocking(move || player::chime("remind", volume))
                 .await;
         }
         if voice_cfg.enabled {
-            if let Err(e) = speak(&handle, &text, &voice_cfg, sound_cfg.volume, false, false).await {
+            if let Err(e) =
+                speak_locked(&handle, &text, &voice_cfg, sound_cfg.volume, false, false).await
+            {
                 log(&handle, "ERROR", &format!("待办提醒语音失败: {e}"));
             }
         }

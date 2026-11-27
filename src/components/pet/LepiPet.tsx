@@ -159,6 +159,35 @@ const HUMAN_REST = sequence(
 );
 
 /**
+ * 变身形态·休息过渡：站立托腮 → 蹲下捧番茄研究（FL2VA 首尾帧，124 帧约 5.2s）。
+ * 首帧与 HUMAN_THINK_STAND 同锚定（帽心 210.5 / 基线 605 / 画布 440×620），
+ * 尾帧是等尺度蹲姿，因此倒放即为"蹲→站"，用于回到专注期时无缝起身。
+ */
+const HUMAN_CROUCH = sequence(
+  import.meta.glob<string>("../../assets/lepi/lepi-human-crouch-[0-9]*.png", {
+    eager: true,
+    import: "default",
+  }),
+);
+// 过渡片第 75 帧左右已蹲姿到位，尾段只是同姿态微抖；裁到这里直接接循环，
+// 避免蹲下后长时间静止。过渡用更快的帧间隔，循环段保持原速。
+const CROUCH_SETTLE_FRAME = 88;
+const CROUCH_TRANSITION_INTERVAL = 30;
+const CROUCH_INTERVAL = 42;
+
+/**
+ * 变身形态·蹲姿循环：蹲着捧番茄摇尾巴（呼吸、摆尾，124 帧约 5.2s）。
+ * 素材首尾同图（尾帧≈首帧），正向顺序循环即可无缝衔接，无需 ping-pong 往返倒放。
+ * 首帧与 HUMAN_CROUCH 末帧同源同锚定，过渡播完后接管显示，避免蹲下后静止。
+ */
+const HUMAN_CROUCH_LOOP = sequence(
+  import.meta.glob<string>("../../assets/lepi/lepi-human-crouch-loop-[0-9]*.png", {
+    eager: true,
+    import: "default",
+  }),
+);
+
+/**
  * 变身形态·思考：盘腿托腮望向斜上方（H3 视频抽帧），专注期人形态常驻，
  * 与 HUMAN_REST 同锚定（帽宽 184 / 基线 605 / 画布 440×620）。
  */
@@ -284,7 +313,7 @@ const HUMAN_DRAG = {
 } as const;
 
 interface Props {
-  pose: "celebrate" | "pat" | null;
+  pose: "celebrate" | null;
   phase: string;
   /** 语音播报中：切到对应的说话循环，播完自动回到当前站姿/坐姿 */
   speaking?: boolean;
@@ -313,33 +342,26 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
   const [yawnIndex, setYawnIndex] = useState(-1);
   // 变身形态：humanIndex >= 0 表示当前是人形态（值为人序列帧号），-1 表示狗形态
   const [humanIndex, setHumanIndex] = useState(-1);
+  // 休息过渡：crouchIndex 为过渡段帧号；crouchLoopIndex 为蹲姿循环帧号（>=0 时接管显示）。
+  // phase 用 ref，避免帧推进 state 变化反复重启动画。
+  const [crouchIndex, setCrouchIndex] = useState(-1);
+  const [crouchLoopIndex, setCrouchLoopIndex] = useState(-1);
+  const crouchPhase = useRef<"idle" | "down" | "hold" | "up">("idle");
   // 说话收尾：播报结束后从闭合循环的收尾段起播，手收回再切回站姿
   const [talkClosing, setTalkClosing] = useState(false);
   // 变身特效播放中：闪光/光环/粒子遮罩，掩盖狗↔人画风切换
   const [transformFx, setTransformFx] = useState(false);
-  const [pokeTick, setPokeTick] = useState(0);
   // 调试用动作预览：打开后挂起正常调度，逐个播放指定动作（后续会连同按钮一起删除）
   const [previewing, setPreviewing] = useState(false);
   const [previewAction, setPreviewAction] = useState<string | null>(null);
   const [previewTick, setPreviewTick] = useState(0);
   const sitPos = useRef(0);
-  const pokeRef = useRef(0);
   const greeted = useRef(false);
   // 休息期趴睡中：专注期开始时据此播"趴→坐回"过渡，避免硬切
   const wasSleeping = useRef(false);
   // 上一帧是否在播报：播报结束的那一帧据此切到收尾段
   const wasSpeaking = useRef(false);
   const resting = phase !== "focus";
-
-  // 休息期用户双击桌宠：立刻跑一圈（专注期双击仍是搭话，由 PetWindow 分流）
-  useEffect(() => {
-    const onPoke = () => {
-      pokeRef.current += 1;
-      setPokeTick((n) => n + 1);
-    };
-    window.addEventListener("lepi:poke-run", onPoke);
-    return () => window.removeEventListener("lepi:poke-run", onPoke);
-  }, []);
 
   // 拖拽方向：PetWindow 轮询窗口位置后派发，detail 为方向，松手为 null
   useEffect(() => {
@@ -378,6 +400,79 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
     return () => window.removeEventListener("lepi:toggle-transform", onToggle);
   }, []);
 
+  const human = humanIndex >= 0;
+
+  // 休息过渡：人形态进入休息期播"站立托腮→蹲下捧番茄"，随后在蹲姿循环段
+  // 正向顺序循环摇尾巴（素材首尾同图，无需倒放），不再静止；回到专注期先停循环，
+  // 再倒放过渡段做"蹲→站"，末帧与 HUMAN_IDLE 首帧同为站立托腮。
+  // 说话/拖拽/庆祝/预览不打断播放进度，仅在显示上短暂让位。
+  useEffect(() => {
+    setCrouchIndex(-1);
+    setCrouchLoopIndex(-1);
+    if (!human || !HUMAN_CROUCH.length) {
+      crouchPhase.current = "idle";
+      return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      crouchPhase.current = resting ? "hold" : "idle";
+      setCrouchIndex(resting ? CROUCH_SETTLE_FRAME - 1 : -1);
+      return;
+    }
+    let cancelled = false;
+    let timer = 0;
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        timer = window.setTimeout(resolve, ms);
+      });
+    (async () => {
+      if (resting) {
+        if (crouchPhase.current === "idle" || crouchPhase.current === "up") {
+          crouchPhase.current = "down";
+          // 只播到蹲姿到位帧，尾段的同姿态微抖不再播，直接接循环
+          for (let i = 0; i < CROUCH_SETTLE_FRAME; i += 1) {
+            if (cancelled) return;
+            setCrouchIndex(i);
+            await wait(CROUCH_TRANSITION_INTERVAL);
+          }
+          if (cancelled) return;
+        }
+        crouchPhase.current = "hold";
+        // 蹲姿循环：素材首尾同图，正向顺序循环即可无缝衔接，尾巴单向摇摆不倒放
+        if (HUMAN_CROUCH_LOOP.length) {
+          setCrouchIndex(-1);
+          let i = 0;
+          setCrouchLoopIndex(0);
+          while (!cancelled) {
+            await wait(CROUCH_INTERVAL);
+            if (cancelled) return;
+            i = (i + 1) % HUMAN_CROUCH_LOOP.length;
+            setCrouchLoopIndex(i);
+          }
+        } else {
+          setCrouchIndex(CROUCH_SETTLE_FRAME - 1);
+        }
+      } else {
+        if (crouchPhase.current === "down" || crouchPhase.current === "hold") {
+          crouchPhase.current = "up";
+          setCrouchLoopIndex(-1);
+          // 与 down 对称：从到位帧倒放起身，不播尾段微抖
+          for (let i = CROUCH_SETTLE_FRAME - 1; i >= 0; i -= 1) {
+            if (cancelled) return;
+            setCrouchIndex(i);
+            await wait(CROUCH_TRANSITION_INTERVAL);
+          }
+          if (cancelled) return;
+        }
+        crouchPhase.current = "idle";
+        setCrouchIndex(-1);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [human, resting]);
+
   // 预加载并解码，切换姿态时不会出现空白帧
   useEffect(() => {
     Object.values(FRAMES).forEach((url) => {
@@ -391,7 +486,7 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
   // 只在对应阶段驻留，避免启动时一次性常驻 190+ 张大图。
   useEffect(() => {
     const urls = resting
-      ? [...RUN, ...SLEEP_DOWN, ...SLEEP_LOOP, ...SLEEP_UP]
+      ? [...RUN, ...SLEEP_DOWN, ...SLEEP_LOOP, ...SLEEP_UP, ...HUMAN_CROUCH, ...HUMAN_CROUCH_LOOP]
       : [...SIT, ...LOOK, ...LOOK2, ...STAND, ...YAWN];
     urls.forEach((url) => {
       const img = new Image();
@@ -410,7 +505,6 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
 
   // 人形态按场景选择动作：拖拽「被拽」、庆祝「开心跳跃」、说话「对应姿态的说话循环」、
   // 休息「打盹」、专注「站立托腮思考」；调试预览里可切到坐姿思考；序列缺失时回退站立呼吸。
-  const human = humanIndex >= 0;
   const talkModSeq = TALK_MODULES.length ? TALK_MODULES[talkMod % TALK_MODULES.length] : undefined;
   const talkSeq = resting ? HUMAN_TALK_SIT : talkModSeq?.seq ?? [];
   const talkCloseAt = talkModSeq ? Math.floor(talkModSeq.seq.length * talkModSeq.closeAt) : 0;
@@ -724,10 +818,8 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
 
   // 休息期：趴睡为主，隔一会儿起来做一次小活动——原地小跑两圈，或坐起来快摇两轮尾巴，
   // 做完再趴回去。专注期不出现这两种动作（专注期的动作队列在另一个 effect 里）。
-  // 休息期双击桌宠会 pokeRef++，本轮直接跳过开场等待、先跑一圈。
   useEffect(() => {
     if (!resting) {
-      pokeRef.current = 0;
       setRunIndex(-1);
       setSitFast(false);
       return;
@@ -779,22 +871,17 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
     };
 
     const loop = async () => {
-      const forced = pokeRef.current > 0;
-      if (forced) pokeRef.current -= 1;
-      await wait(forced ? 150 : 7000 + Math.random() * 4000);
+      await wait(7000 + Math.random() * 4000);
       let last = "";
-      let pendingForced = forced;
       while (!cancelled) {
-        const kind = pendingForced
-          ? "run"
-          : last === "run"
+        const kind =
+          last === "run"
             ? "wag"
             : last === "wag"
               ? "run"
               : Math.random() < 0.5
                 ? "run"
                 : "wag";
-        pendingForced = false;
         last = kind;
         if (kind === "run") await playRun(2);
         else await playWag(2);
@@ -810,7 +897,7 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
       setRunIndex(-1);
       setSitFast(false);
     };
-  }, [resting, pokeTick, previewing]);
+  }, [resting, previewing]);
 
   // 调试预览：按动作名串行播放一次，期间正常调度的 effect 都已挂起
   useEffect(() => {
@@ -990,8 +1077,21 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
                 : HUMAN_IDLE.length
                   ? HUMAN_IDLE
                   : HUMAN;
+  // 蹲姿显示：过渡段(crouchIndex)或循环段(crouchLoopIndex)任一有效即接管；
+  // 说话/拖拽/庆祝期间照常让位，但相位继续推进，说完后回到当前蹲姿帧。
+  const crouchActive =
+    (crouchIndex >= 0 || crouchLoopIndex >= 0) &&
+    !(dragDir && HUMAN_DRAG[dragDir].length) &&
+    !(pose === "celebrate" && HUMAN_HAPPY.length) &&
+    !(speaking && talkSeq.length) &&
+    !talkClosingNow &&
+    !(previewing && previewAction === "think" && HUMAN_THINK.length);
   const src = human
-    ? humanSeq[humanIndex % humanSeq.length]
+    ? crouchActive
+      ? crouchLoopIndex >= 0
+        ? HUMAN_CROUCH_LOOP[crouchLoopIndex % HUMAN_CROUCH_LOOP.length]
+        : HUMAN_CROUCH[crouchIndex % HUMAN_CROUCH.length]
+      : humanSeq[humanIndex % humanSeq.length]
     : celebrating
       ? CHEER[cheerIndex]
       : looking
@@ -1049,20 +1149,6 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
           ))}
         </div>
       ) : null}
-
-      <div className="lepi-tomato" aria-hidden="true">
-        <svg viewBox="0 0 40 40" width="100%" height="100%">
-          <ellipse cx="20" cy="25" rx="14" ry="12.5" fill="#e8553f" />
-          <ellipse cx="20" cy="25" rx="14" ry="12.5" fill="none" stroke="#b93f2e" strokeWidth="1.2" />
-          <path
-            d="M20 14 C17 9 12 8 12 11 C12 13 15 14 17 14 C14 15 11 18 13 19 C15 20 18 17 19 15 C20 18 23 21 25 20 C27 19 24 16 21 15 C24 15 28 13 27 11 C25 8 21 10 20 14 Z"
-            fill="#63a85c"
-            stroke="#4d8a48"
-            strokeWidth="0.8"
-          />
-          <ellipse cx="14" cy="21" rx="3.6" ry="2.4" fill="#ffffff" opacity="0.45" />
-        </svg>
-      </div>
 
       <div className="lepi-zzz" aria-hidden="true">
         <i>z</i>

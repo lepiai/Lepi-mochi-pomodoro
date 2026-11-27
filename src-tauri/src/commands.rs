@@ -33,7 +33,8 @@ pub fn app_quit(app: tauri::AppHandle) {
     crate::quit_app(&app);
 }
 
-/// 桌宠快捷启动：exe 直接拉起，其余（.lnk / 文档 / URL）交给系统默认程序
+/// 桌宠快捷启动：exe 直接拉起，其余（.lnk / 文档 / URL）交给系统默认程序。
+/// 需要管理员权限的程序会先报 740，这时改用 ShellExecuteW("runas") 弹 UAC 授权。
 #[tauri::command]
 pub fn launch_app(path: String) -> Result<(), String> {
     let path = path.trim().to_string();
@@ -48,8 +49,58 @@ pub fn launch_app(path: String) -> Result<(), String> {
     };
     match spawn_result {
         Ok(_) => Ok(()),
-        Err(e) => Err(format!("启动失败：{e}")),
+        Err(e) => {
+            let needs_elevation = e.raw_os_error() == Some(740);
+            #[cfg(windows)]
+            if needs_elevation {
+                return launch_elevated(&path);
+            }
+            let hint = if needs_elevation {
+                "；该程序需要管理员权限，请确认系统 UAC 设置"
+            } else {
+                ""
+            };
+            Err(format!("启动失败：{e}{hint}"))
+        }
     }
+}
+
+/// 以管理员权限启动：ShellExecuteW 的 runas 会走 UAC 提示，用户确认后拉起目标程序
+#[cfg(windows)]
+fn launch_elevated(path: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let verb = wide("runas");
+    let file = wide(path);
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    let code = result as usize;
+    if code > 32 {
+        return Ok(());
+    }
+    let detail = match code {
+        2 => "找不到文件",
+        3 => "找不到路径",
+        5 => "用户取消了管理员授权",
+        8 => "系统资源不足",
+        26 => "文件关联错误",
+        27 => "权限验证失败",
+        _ => "系统拒绝了启动请求",
+    };
+    Err(format!("启动失败：{detail}（ShellExecute 错误码 {code}）"))
 }
 
 /// 齿轮弹出快捷启动菜单期间临时关闭点击穿透，让菜单项可点

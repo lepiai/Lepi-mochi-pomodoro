@@ -221,11 +221,12 @@ pub fn settings_save(
     {
         return Err("时长必须大于 0".into());
     }
-    let translate_changed = {
+    let (translate_changed, scale_changed) = {
         let mut s = state.settings.lock().unwrap();
         let window = s.window.clone();
         let current_task_id = s.current_task_id;
         let old_translate = s.translate.clone();
+        let old_scale = s.pet.scale;
         *s = settings;
         s.window = window;
         s.current_task_id = current_task_id;
@@ -248,16 +249,38 @@ pub fn settings_save(
             })
             .collect();
         let changed = s.translate != old_translate;
+        let scale_changed = (s.pet.scale - old_scale).abs() > f64::EPSILON;
         s.save(&state.config_dir).map_err(|e| e.to_string())?;
-        changed
+        (changed, scale_changed)
     };
     {
         let cfg = EngineConfig::from(&*state.settings.lock().unwrap());
         state.engine.lock().unwrap().apply_config(cfg);
     }
     if let Some(win) = app.get_webview_window("pet") {
-        let on_top = state.settings.lock().unwrap().behavior.always_on_top;
+        let (on_top, pet_scale) = {
+            let s = state.settings.lock().unwrap();
+            (s.behavior.always_on_top, s.pet.scale)
+        };
         let _ = win.set_always_on_top(on_top);
+        // 缩放变化：窗口尺寸同步等比变化，保持底边中心锚点不动（CSS 以 bottom center 缩放），
+        // 否则角色举手帧会被窗口边界裁掉。用实际尺寸差推算位移，不依赖旧 scale 值。
+        if scale_changed {
+            let (lw, lh) = crate::pet_logical_size(pet_scale);
+            if let (Ok(old_pos), Ok(old_size)) = (win.outer_position(), win.outer_size()) {
+                let _ = win.set_size(tauri::LogicalSize::new(lw, lh));
+                if let Ok(new_size) = win.outer_size() {
+                    let dw = new_size.width as i64 - old_size.width as i64;
+                    let dh = new_size.height as i64 - old_size.height as i64;
+                    let nx = old_pos.x - (dw / 2) as i32;
+                    let ny = old_pos.y - dh as i32;
+                    let (nx, ny) = crate::clamp_pet_position(&win, nx, ny);
+                    let _ = win.set_position(tauri::PhysicalPosition::new(nx, ny));
+                }
+            } else {
+                let _ = win.set_size(tauri::LogicalSize::new(lw, lh));
+            }
+        }
     }
     // 锁已释放，emit 不会触发死锁
     let _ = app.emit_to("pet", "settings://changed", ());

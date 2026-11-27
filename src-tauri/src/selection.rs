@@ -305,23 +305,51 @@ async fn translate_flow(app: &AppHandle, text: &str) -> Result<(), String> {
         (s.voice.clone(), s.translate.clone(), s.sound.clone())
     };
 
-    let _ = app.emit_to(
-        "pet",
-        "pet://say",
-        serde_json::json!({ "text": "收到，翻译中...", "kind": "translate_pending" }),
-    );
-    set_last_translate(app, "translating", "正在翻译…");
-    emit_status(
-        app,
-        serde_json::json!({"kind": "last_result", "lastKind": "translating", "lastText": "正在翻译…"}),
-    );
+    // 纯中文直出不需要「翻译中」等待态，避免误报和气泡闪烁
+    let direct = !translate::needs_llm(text);
+    if !direct {
+        let _ = app.emit_to(
+            "pet",
+            "pet://say",
+            serde_json::json!({ "text": "收到，翻译中...", "kind": "translate_pending" }),
+        );
+        set_last_translate(app, "translating", "正在翻译…");
+        emit_status(
+            app,
+            serde_json::json!({"kind": "last_result", "lastKind": "translating", "lastText": "正在翻译…"}),
+        );
+    }
 
     match run(app, &translate_cfg, text).await {
         Ok(announced) => {
             if voice_cfg.enabled {
-                // 翻译完成 → 合成语音 → 真正开播那一刻收起等待气泡
-                let _ =
-                    announce::speak(app, &announced, &voice_cfg, sound_cfg.volume, false, true).await;
+                if direct {
+                    let _ = app.emit_to(
+                        "pet",
+                        "pet://say",
+                        serde_json::json!({"text": announced.clone(), "kind": "translate"}),
+                    );
+                    let _ = announce::speak(
+                        app,
+                        &announced,
+                        &voice_cfg,
+                        sound_cfg.volume,
+                        false,
+                        false,
+                    )
+                    .await;
+                } else {
+                    // 翻译完成 → 合成语音 → 真正开播那一刻收起等待气泡
+                    let _ = announce::speak(
+                        app,
+                        &announced,
+                        &voice_cfg,
+                        sound_cfg.volume,
+                        false,
+                        true,
+                    )
+                    .await;
+                }
             } else {
                 let _ = app.emit_to(
                     "pet",
@@ -365,10 +393,24 @@ async fn translate_flow(app: &AppHandle, text: &str) -> Result<(), String> {
 }
 
 async fn run(app: &AppHandle, cfg: &Translate, text: &str) -> Result<String, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("没有可用文本".into());
+    }
+    let input: String = trimmed.chars().take(translate::MAX_CHARS).collect();
+    // 方案 2：先本地判定，纯中文直接播报原文，不碰 API Key 与网络
+    if !translate::needs_llm(&input) {
+        announce::log(
+            app,
+            "INFO",
+            &format!("纯中文直出，跳过大模型 in={}B", input.chars().count()),
+        );
+        return Ok(input);
+    }
     if cfg.api_key.trim().is_empty() {
         return Err("翻译 API Key 未配置，去设置里填一下吧".into());
     }
-    match translate::translate(cfg, text).await {
+    match translate::translate(cfg, &input).await {
         Ok(zh) => {
             announce::log(
                 app,
@@ -376,7 +418,7 @@ async fn run(app: &AppHandle, cfg: &Translate, text: &str) -> Result<String, Str
                 &format!(
                     "翻译完成 model={} in={}B out={}B",
                     cfg.model,
-                    text.chars().count(),
+                    input.chars().count(),
                     zh.chars().count()
                 ),
             );
