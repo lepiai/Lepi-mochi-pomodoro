@@ -1288,6 +1288,24 @@ button {
   background: rgba(239, 111, 99, 0.2);
 }
 
+/* 语音对话录音测试中：红底呼吸，明确"正在录音" */
+.test-btn.is-recording {
+  color: #fff;
+  background: #e4574b;
+  border-color: #e4574b;
+  animation: rec-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes rec-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.62;
+  }
+}
+
 .test-btn:disabled {
   opacity: 0.6;
   cursor: default;

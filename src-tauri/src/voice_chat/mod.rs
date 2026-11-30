@@ -1,7 +1,7 @@
 /// 语音对话：按住触发 → 录音 → STT → LLM（按风格）→ TTS → 播放。
 /// STT/TTS 优先线上，失败回落本地 ComfyUI（Qwen3TTS + LepiWhisperSTT）。
 mod comfy;
-mod hotkey;
+pub mod hotkey;
 mod recorder;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +21,7 @@ pub use recorder::{Recorder, MAX_RECORD_SECS};
 /// 启动语音对话（注册状态 + 安装键盘钩子）。在 setup 阶段调用一次。
 pub fn start(app: &AppHandle) {
     hotkey::start(app.clone());
-    announce::log_plain("语音对话已就绪：Ctrl+空格长按说话");
+    announce::log_plain("语音对话已就绪：Ctrl+~ 长按说话");
 }
 
 /// 对话风格
@@ -69,6 +69,57 @@ impl ChatStyle {
             ),
         }
     }
+}
+
+/// 读取当前任务列表 + 计时器状态，拼成注入 LLM 的只读上下文。
+/// 只描述事实，不替模型下结论；任一数据源失败都返回空串，不影响对话链路。
+fn task_context(app: &AppHandle) -> String {
+    let state = app.state::<crate::AppState>();
+    let current_id = state.settings.lock().unwrap().current_task_id;
+    let tasks = {
+        let conn = state.db.lock().unwrap();
+        crate::db::list_tasks(&conn).unwrap_or_default()
+    };
+    let snap = state.engine.lock().unwrap().snapshot();
+
+    let phase = match snap.phase {
+        crate::timer::Phase::Focus => "专注",
+        crate::timer::Phase::ShortBreak => "短休息",
+        crate::timer::Phase::LongBreak => "长休息",
+    };
+    let status = match snap.status {
+        crate::timer::TimerStatus::Running => "运行中",
+        crate::timer::TimerStatus::Paused => "已暂停",
+        crate::timer::TimerStatus::Idle => "空闲",
+    };
+
+    let mut out = String::from(
+        "\n\n【Lepi 可见的实时数据（用户问计划/任务/进度时，必须依据以下事实回答，不要编造）】\n",
+    );
+    out.push_str(&format!(
+        "计时器：{phase}阶段，{status}，剩余 {} 秒；本轮专注已完成 {} 个番茄。\n",
+        snap.remaining_sec, snap.focus_in_cycle
+    ));
+    if tasks.is_empty() {
+        out.push_str("任务列表：目前还没有任何任务。\n");
+    } else {
+        out.push_str(&format!("任务列表（共 {} 项）：\n", tasks.len()));
+        for t in &tasks {
+            let mark = if t.status == "done" { "已完成" } else { "待办" };
+            let cur = if current_id == Some(t.id) { " ★当前任务" } else { "" };
+            out.push_str(&format!(
+                "- 「{}」：{}{}，番茄 {}/{}，提醒：{}\n",
+                t.title,
+                mark,
+                cur,
+                t.completed_pomodoros,
+                t.expected_pomodoros,
+                t.remind_at.as_deref().unwrap_or("无")
+            ));
+        }
+    }
+    out.push_str("说明：你只能读取和转述以上数据，不能新增、修改或删除任务；用户要求管理任务时，如实说明你目前只能查看、暂时不能直接操作。\n");
+    out
 }
 
 /// 对话配置（存进 Settings）
@@ -201,7 +252,7 @@ pub async fn speech_to_text(cfg: &Translate, wav: Vec<u8>) -> Result<String, Str
 }
 
 /// LLM 按风格生成回复（复用 Translate 配置）
-async fn llm_reply(cfg: &Translate, style: ChatStyle, domain: &str, history: &[ChatTurn], user_text: &str) -> Result<String, String> {
+async fn llm_reply(cfg: &Translate, style: ChatStyle, domain: &str, history: &[ChatTurn], user_text: &str, context: &str) -> Result<String, String> {
     if cfg.api_key.trim().is_empty() {
         return Err("对话 API Key 未配置（请先在设置里配置翻译/对话用的模型）".into());
     }
@@ -212,7 +263,8 @@ async fn llm_reply(cfg: &Translate, style: ChatStyle, domain: &str, history: &[C
         .build()
         .map_err(|e| format!("HTTP 客户端初始化失败: {e}"))?;
 
-    let mut messages = vec![json!({"role": "system", "content": style.system_prompt(domain)})];
+    let system = format!("{}{}", style.system_prompt(domain), context);
+    let mut messages = vec![json!({"role": "system", "content": system})];
     for turn in history {
         messages.push(json!({"role": turn.role, "content": turn.content}));
     }
@@ -330,16 +382,22 @@ pub async fn run_conversation(app: AppHandle, wav: Vec<u8>) -> Result<String, St
     };
 
     // 1. STT
-    let _ = app.emit("voice_chat://status", json!({"phase": "stt", "text": "正在听..."}));
+    announce::log(&app, "VC", "阶段1 STT 开始");
+    let _ = app.emit("voice_chat://status", json!({"phase": "stt", "text": "识别中…"}));
     let user_text = speech_to_text(&translate_cfg, wav).await?;
+    announce::log(&app, "VC", &format!("STT 结果: {user_text}"));
     if user_text.is_empty() {
         return Err("没听清，请再说一次".into());
     }
     let _ = app.emit("voice_chat://status", json!({"phase": "think", "text": user_text}));
 
-    // 2. LLM
+    // 2. LLM（注入只读任务/计时上下文）
+    announce::log(&app, "VC", "阶段2 LLM 开始");
+    let ctx = task_context(&app);
+    announce::log(&app, "VC", &format!("注入任务上下文 {} 字节", ctx.len()));
     let history_snapshot = state.history.lock().unwrap().clone();
-    let reply = llm_reply(&translate_cfg, cfg.style, &cfg.expert_domain, &history_snapshot, &user_text).await?;
+    let reply = llm_reply(&translate_cfg, cfg.style, &cfg.expert_domain, &history_snapshot, &user_text, &ctx).await?;
+    announce::log(&app, "VC", &format!("LLM 回复: {reply}"));
 
     // 3. 更新历史（最多 10 轮）
     {
@@ -353,9 +411,11 @@ pub async fn run_conversation(app: AppHandle, wav: Vec<u8>) -> Result<String, St
     }
 
     // 4. TTS + 播放（回复正文用 pet://say 显示在桌宠气泡，announce::speak 不发这个事件）
+    announce::log(&app, "VC", "阶段3 TTS 开始");
     let _ = app.emit_to("pet", "pet://say", json!({"text": reply, "kind": "chat"}));
     let _ = app.emit("voice_chat://status", json!({"phase": "speak", "text": reply}));
     let engine = text_to_speech(&app, &reply, &cfg, &settings_snapshot).await?;
+    announce::log(&app, "VC", &format!("对话完成，engine={engine}"));
     let _ = app.emit("voice_chat://status", json!({"phase": "done", "text": reply, "engine": engine}));
     Ok(reply)
 }

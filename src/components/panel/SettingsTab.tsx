@@ -115,6 +115,18 @@ export function SettingsTab() {
 
   // 语音对话状态：实时显示录音/识别/说话阶段
   const [voiceChatPhase, setVoiceChatPhase] = useState<{ phase: string; text: string } | null>(null);
+  const [voiceRecTesting, setVoiceRecTesting] = useState(false);
+
+  const toggleVoiceRecord = async () => {
+    setVoiceRecTesting(true);
+    try {
+      await settingsApi.voiceChatRecordToggle();
+    } catch (e) {
+      setError(`录音测试失败：${String(e)}`);
+    } finally {
+      setVoiceRecTesting(false);
+    }
+  };
 
   useEffect(() => {
     let disposed = false;
@@ -390,9 +402,21 @@ export function SettingsTab() {
       <section className="card settings-card">
         <h3 className="section-title">语音对话</h3>
         <p className="form-note">
-          按住 <strong>Ctrl + 空格</strong> 说话，松开后 Lepi 会回应。短按不会触发。首次使用请在下方开启，并确保已配置翻译/对话用的模型 API Key。
+          按住 <strong>Ctrl + ~</strong>（数字 1 左边、Tab 上方的波浪键）说话，松开后 Lepi 会回应。短按不会触发。这个组合不撞输入法，中文/英文状态都能用；若仍无效，用下方按钮测试：点一下开始录音，再点一下结束。
         </p>
-        <Row label="启用语音对话" desc="开启后全局监听 Ctrl+空格；关闭则完全不响应快捷键。">
+        <Row label="录音测试" desc="绕开快捷键，直接测麦克风→识别→对话→播报全链路；按钮点一下开始、再点一下结束。">
+          <button
+            className={`test-btn ${voiceChatPhase?.phase === "recording" ? "is-recording" : ""}`}
+            onClick={() => void toggleVoiceRecord()}
+          >
+            {voiceChatPhase?.phase === "recording"
+              ? "● 正在录音，点此结束"
+              : voiceRecTesting
+                ? "处理中…"
+                : "点此开始录音"}
+          </button>
+        </Row>
+        <Row label="启用语音对话" desc="开启后全局监听 Ctrl+~；关闭则完全不响应快捷键。">
           <Switch
             checked={draft.voiceChat?.enabled ?? false}
             onChange={(v) => {
@@ -468,6 +492,7 @@ export function SettingsTab() {
             {voiceChatPhase.phase === "think" && `💭 你说：${voiceChatPhase.text}`}
             {voiceChatPhase.phase === "speak" && `💬 Lepi：${voiceChatPhase.text}`}
             {voiceChatPhase.phase === "error" && `⚠️ ${voiceChatPhase.text}`}
+            {voiceChatPhase.phase === "disabled" && `⚠️ ${voiceChatPhase.text}`}
             {voiceChatPhase.phase === "done" && "✓ 完成"}
           </p>
         )}

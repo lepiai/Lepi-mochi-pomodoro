@@ -60,6 +60,8 @@ export function PetWindow() {
   const [bubble, setBubble] = useState<{ text: string; kind: string } | null>(null);
   // 语音播报中：人形态切到对应姿态的说话循环，播完自动回到站姿/坐姿
   const [speaking, setSpeaking] = useState(false);
+  // 语音对话录音中：显示中部常驻"在听"状态（声波动画 + 光环），松手后清除
+  const [listening, setListening] = useState(false);
   const [pose, setPose] = useState<Pose>(null);
   // 右键菜单：环形轮盘固定在宠物中心；launch 子页展示快捷启动项
   const [ctxOpen, setCtxOpen] = useState(false);
@@ -73,7 +75,7 @@ export function PetWindow() {
     bubbleKind.current = kind;
     setBubble({ text, kind });
     if (bubbleTimer.current) window.clearTimeout(bubbleTimer.current);
-    // 划词翻译等待提示：一直挂着，等后端翻译完成、语音开播时再清掉
+    // 划词翻译等待：一直挂着，等翻译结果回来再清掉
     if (kind === "translate_pending") {
       bubbleTimer.current = null;
       return;
@@ -130,13 +132,34 @@ export function PetWindow() {
         listen<{ on?: boolean }>(EVT.speaking, (e) => setSpeaking(Boolean(e.payload?.on))),
         listen<{ phase: string; text: string }>(EVT.voiceChatStatus, (e) => {
           const { phase, text } = e.payload;
-          // 录音/识别/思考阶段给即时反馈；speak 阶段的正文交给气泡正常展示
-          if (phase === "recording" || phase === "recognizing" || phase === "stt" || phase === "think") {
-            showBubble(text || "正在聆听…", "voice_chat");
-          } else if (phase === "error") {
-            showBubble(text, "voice_chat_error");
+          // recording：中部已有"在听"声波动画，不再弹气泡（避免重复 + 遮住宠物）
+          // 同时清掉上一轮对话可能残留的回复气泡，只留中部标识
+          if (phase === "recording") {
+            setListening(true);
+            if (bubbleTimer.current) window.clearTimeout(bubbleTimer.current);
+            bubbleTimer.current = null;
+            bubbleKind.current = null;
+            setBubble(null);
+            return;
           }
-          // done/speak 不重复弹气泡：LLM 回复会走 announce::speak 的 pet://say 事件展示
+          // 录音结束：立刻收起"在听"视觉，再给阶段反馈
+          if (phase === "recognizing" || phase === "stt" || phase === "think") {
+            setListening(false);
+            showBubble(
+              phase === "recognizing" ? "识别中…" : phase === "stt" ? "正在听写…" : `你说：${text}`,
+              "voice_chat",
+            );
+            return;
+          }
+          if (phase === "error" || phase === "disabled") {
+            setListening(false);
+            showBubble(text, "voice_chat_error");
+            return;
+          }
+          // done/speak：清掉常驻气泡，回复正文走 pet://say 事件展示
+          if (phase === "done") {
+            setListening(false);
+          }
         }),
         listen<{ phase: string }>(EVT.finished, (e) => {
           if (e.payload.phase === "focus") flashPose("celebrate", 2500);
@@ -537,11 +560,25 @@ export function PetWindow() {
       data-phase={phase}
       data-status={status}
       data-skin={skin}
+      data-listening={listening}
       style={{ ["--pet-scale" as string]: scale, ["--pet-opacity" as string]: opacity }}
     >
       <div className="pet-halo" />
       <div className={`speech-bubble ${bubble ? "is-visible" : ""}`}>
         {bubble?.text ?? ""}
+      </div>
+
+      {/* 语音对话录音中：常驻"在听"指示——声波条 + 呼吸光环，让录音状态一眼可见 */}
+      <div className={`voice-listen ${listening ? "is-on" : ""}`} aria-hidden={!listening}>
+        <div className="voice-listen-ring" />
+        <div className="voice-listen-bars">
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
+        </div>
+        <span className="voice-listen-label">在听</span>
       </div>
 
       {ctxOpen ? (

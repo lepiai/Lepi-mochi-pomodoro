@@ -117,6 +117,8 @@ export const settingsApi = {
   voiceChatSetStyle: (style: string) =>
     invoke<string>("voice_chat_set_style", { style }),
   voiceChatClear: () => invoke<void>("voice_chat_clear"),
+  // 面板测试按钮：点一下开始录音、再点一下结束，绕开全局快捷键
+  voiceChatRecordToggle: () => invoke<boolean>("voice_chat_record_toggle"),
   voiceChatStatus: () =>
     invoke<{
       enabled: boolean;

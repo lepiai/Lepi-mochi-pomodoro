@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import idleUrl from "../../assets/lepi/lepi-idle.png";
 import yawnUrl from "../../assets/lepi/lepi-yawn.png";
 import sleepUrl from "../../assets/lepi/lepi-sleep.png";
@@ -223,13 +223,38 @@ const IDLE_LEAN = sequence(
 );
 
 /**
- * 待机轮播：安静托腮循环一圈（约 5s），再插入一段“背手凑近”，然后回到托腮。
- * 托腮循环本身只有轻微呼吸与狐尾摆动，IDLE_LEAN 首尾已渐变到循环首末帧，
- * 硬切无位移、无重复托腮。
+ * 待机随机动作池：扶帽檐 / 单手叉腰 / 伸懒腰 / 打哈欠。
+ * 每段都由 H3 首尾同帧闭环生成，首末帧都是托腮 P0，插在托腮循环后硬切无跳变。
  */
-const HUMAN_IDLE = HUMAN_THINK_STAND.length
-  ? [...HUMAN_THINK_STAND, ...IDLE_LEAN]
-  : HUMAN;
+const IDLE_ACTIONS = [
+  sequence(
+    import.meta.glob<string>("../../assets/lepi/lepi-idle-hat-[0-9]*.webp", {
+      eager: true,
+      import: "default",
+    }),
+  ),
+  sequence(
+    import.meta.glob<string>("../../assets/lepi/lepi-idle-hip-[0-9]*.webp", {
+      eager: true,
+      import: "default",
+    }),
+  ),
+  sequence(
+    import.meta.glob<string>("../../assets/lepi/lepi-idle-stretch-[0-9]*.webp", {
+      eager: true,
+      import: "default",
+    }),
+  ),
+  sequence(
+    import.meta.glob<string>("../../assets/lepi/lepi-idle-yawn-[0-9]*.webp", {
+      eager: true,
+      import: "default",
+    }),
+  ),
+].filter((s) => s.length > 0);
+
+/** 待机变体：0 固定是「背手凑近」，其余是随机动作。 */
+const IDLE_VARIANTS: string[][] = [IDLE_LEAN, ...IDLE_ACTIONS].filter((s) => s.length > 0);
 
 /**
  * 变身形态·说话（站立）：四段首尾都回到同一站姿 P0 的闭环动作。
@@ -333,6 +358,10 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
   const [dragDir, setDragDir] = useState<"up" | "left" | "right" | null>(null);
   // 当前说话动作模块（四段闭环轮播）
   const [talkMod, setTalkMod] = useState(0);
+  // 当前待机变体：托腮之后插入哪一段动作（0 为背手凑近）
+  const [idleVariant, setIdleVariant] = useState(0);
+  const idleRecent = useRef<number[]>([]);
+  const prevHumanIndex = useRef(-1);
   const prevTalkIndex = useRef(0);
   const [sleepIndex, setSleepIndex] = useState(-1);
   const [sleepDownIndex, setSleepDownIndex] = useState(-1);
@@ -511,6 +540,22 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
   // 站位说话且当前段已经进入收手阶段时，播报结束就顺势把这段播完、停在 P0；
   // 播报很短、还在起手阶段就结束时直接切回站姿，避免手突然跳到半空。
   const talkClosingNow = !speaking && talkClosing && !resting && talkCloseAt > 0;
+  // 待机序列：托腮循环一圈 + 当前随机动作（动作首末帧都是托腮 P0，硬切无跳变）
+  const humanIdle = useMemo(
+    () =>
+      HUMAN_THINK_STAND.length
+        ? [...HUMAN_THINK_STAND, ...(IDLE_VARIANTS[idleVariant % IDLE_VARIANTS.length] ?? [])]
+        : HUMAN,
+    [idleVariant],
+  );
+  // 是否处于待机场景：拖拽 / 庆祝 / 说话 / 休息蹲姿 / 调试预览都会让位
+  const idleScene =
+    !(dragDir && HUMAN_DRAG[dragDir].length) &&
+    !(pose === "celebrate" && HUMAN_HAPPY.length) &&
+    !(speaking && talkSeq.length) &&
+    !talkClosingNow &&
+    !(resting && HUMAN_REST.length) &&
+    !(previewing && previewAction === "think" && HUMAN_THINK.length);
   // 播报结束的那一帧就决定是否进入收尾。用 layout effect 在浏览器绘制前完成，
   // 不会先闪一帧站姿再跳回来。
   useLayoutEffect(() => {
@@ -547,8 +592,8 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
                 ? HUMAN_REST
                 : previewing && previewAction === "think" && HUMAN_THINK.length
                   ? HUMAN_THINK
-                  : HUMAN_IDLE.length
-                    ? HUMAN_IDLE
+                  : humanIdle.length
+                    ? humanIdle
                     : HUMAN;
     seq.forEach((url) => {
       const img = new Image();
@@ -565,7 +610,28 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
       );
     }, HUMAN_INTERVAL);
     return () => window.clearInterval(timer);
-  }, [human, resting, pose, previewing, previewAction, dragDir, speaking, talkClosingNow, talkSeq]);
+  }, [human, resting, pose, previewing, previewAction, dragDir, speaking, talkClosingNow, talkSeq, humanIdle]);
+
+  // 待机一整轮（托腮 + 一段动作）播完后，随机换下一个动作：
+  // 40% 背手凑近，60% 平分给随机动作池，最近两次不重复，避免连续看到同一个动作。
+  useLayoutEffect(() => {
+    const last = prevHumanIndex.current;
+    prevHumanIndex.current = humanIndex;
+    if (!human || !idleScene) return;
+    if (last !== humanIdle.length - 1 || humanIndex !== 0) return;
+    if (IDLE_VARIANTS.length <= 1) return;
+    const nonLean = IDLE_VARIANTS.map((_, i) => i).filter((i) => i !== 0);
+    let next = 0;
+    if (nonLean.length && Math.random() >= 0.4) {
+      const fresh = nonLean.filter((i) => !idleRecent.current.includes(i));
+      const pool = fresh.length ? fresh : nonLean;
+      next = pool[Math.floor(Math.random() * pool.length)];
+      idleRecent.current = [next, ...idleRecent.current].slice(0, 2);
+    }
+    setIdleVariant(next);
+    // 与换变体放在同一次更新里回到第 0 帧，避免先闪一帧新动作的末帧
+    setHumanIndex(0);
+  }, [humanIndex, human, idleScene, humanIdle.length]);
 
   // 收尾段播到最后一帧（P0）后，等这一帧显示满一个间隔再切回站姿
   useEffect(() => {
@@ -1074,8 +1140,8 @@ export function LepiPet({ pose, phase, speaking = false }: Props) {
               ? HUMAN_REST
               : previewing && previewAction === "think" && HUMAN_THINK.length
                 ? HUMAN_THINK
-                : HUMAN_IDLE.length
-                  ? HUMAN_IDLE
+                : humanIdle.length
+                  ? humanIdle
                   : HUMAN;
   // 蹲姿显示：过渡段(crouchIndex)或循环段(crouchLoopIndex)任一有效即接管；
   // 说话/拖拽/庆祝期间照常让位，但相位继续推进，说完后回到当前蹲姿帧。

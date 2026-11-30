@@ -33,8 +33,6 @@ pub struct AppState {
     pos_dirty: Mutex<bool>,
     /// 最后一次翻译结果：(kind, text)，前端 mount 时主动拉取一次，避免错过 setup 阶段的事件
     pub last_translate: Mutex<Option<(String, String)>>,
-    /// 语音对话状态（录音器 / 对话历史 / 忙碌标志）
-    pub voice_chat_state: voice_chat::VoiceChatState,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -70,8 +68,10 @@ pub fn run() {
                 interactive: Mutex::new(false),
                 pos_dirty: Mutex::new(false),
                 last_translate: Mutex::new(None),
-                voice_chat_state: voice_chat::VoiceChatState::default(),
             });
+            // 语音对话状态：单独 manage，voice_chat 模块用 app.state::<VoiceChatState>() 读取。
+            // 之前只作为 AppState 字段存在，导致长按触发时 app.state::<VoiceChatState>() 直接 panic。
+            app.manage(voice_chat::VoiceChatState::default());
 
             setup_pet_window(app);
             setup_panel_window(app);
@@ -142,6 +142,7 @@ pub fn run() {
             voice_chat::voice_chat_set_style,
             voice_chat::voice_chat_get_status,
             voice_chat::voice_chat_clear,
+            voice_chat::hotkey::voice_chat_record_toggle,
             commands::panel_show,
             commands::panel_hide,
             commands::pet_set_dragging,
