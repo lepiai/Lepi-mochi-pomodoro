@@ -10,6 +10,7 @@ export const EVT = {
   bubbleClear: "pet://bubble_clear",
   speaking: "pet://speaking",
   celebrate: "pet://celebrate",
+  voiceChatStatus: "voice_chat://status",
   statsChanged: "stats://changed",
   settingsChanged: "settings://changed",
   tab: "panel://tab",

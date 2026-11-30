@@ -5,6 +5,7 @@ mod selection;
 mod settings;
 pub mod translate;
 mod timer;
+pub mod voice_chat;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -32,6 +33,8 @@ pub struct AppState {
     pos_dirty: Mutex<bool>,
     /// 最后一次翻译结果：(kind, text)，前端 mount 时主动拉取一次，避免错过 setup 阶段的事件
     pub last_translate: Mutex<Option<(String, String)>>,
+    /// 语音对话状态（录音器 / 对话历史 / 忙碌标志）
+    pub voice_chat_state: voice_chat::VoiceChatState,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -67,6 +70,7 @@ pub fn run() {
                 interactive: Mutex::new(false),
                 pos_dirty: Mutex::new(false),
                 last_translate: Mutex::new(None),
+                voice_chat_state: voice_chat::VoiceChatState::default(),
             });
 
             setup_pet_window(app);
@@ -79,6 +83,8 @@ pub fn run() {
 
             // 划词翻译：全局监听鼠标，选中文本即自动翻译
             selection::start(app.handle().clone());
+            // 语音对话：Ctrl+空格长按（未启用时钩子也装但不触发，开关在设置里）
+            voice_chat::start(app.handle());
 
             Ok(())
         })
@@ -127,10 +133,15 @@ pub fn run() {
             settings::settings_save_window,
             settings::settings_save_voice,
             settings::settings_save_translate,
+            settings::settings_save_voice_chat,
             announce::pet_line,
             announce::voice_test,
             selection::translate_text,
             selection::translate_status_get,
+            voice_chat::voice_chat_set_enabled,
+            voice_chat::voice_chat_set_style,
+            voice_chat::voice_chat_get_status,
+            voice_chat::voice_chat_clear,
             commands::panel_show,
             commands::panel_hide,
             commands::pet_set_dragging,

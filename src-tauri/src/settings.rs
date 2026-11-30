@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 
 use crate::timer::EngineConfig;
+use crate::voice_chat::VoiceChatConfig;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -14,6 +15,8 @@ pub struct Settings {
     pub sound: Sound,
     pub voice: Voice,
     pub translate: Translate,
+    /// 语音对话配置（风格 / 音色 / 降级策略）
+    pub voice_chat: VoiceChatConfig,
     pub pet: Pet,
     pub window: WindowPos,
     pub current_task_id: Option<i64>,
@@ -46,6 +49,7 @@ impl Default for Settings {
             sound: Sound::default(),
             voice: Voice::default(),
             translate: Translate::default(),
+            voice_chat: VoiceChatConfig::default(),
             pet: Pet::default(),
             window: WindowPos::default(),
             current_task_id: None,
@@ -302,6 +306,17 @@ pub fn settings_save_voice(
     let mut s = state.settings.lock().unwrap();
     s.voice.voice = voice;
     s.voice.rate = rate.clamp(-50, 50);
+    s.save(&state.config_dir).map_err(|e| e.to_string())
+}
+
+/// 单独落盘语音对话配置，保存后立即生效。
+#[tauri::command]
+pub fn settings_save_voice_chat(
+    state: tauri::State<'_, crate::AppState>,
+    voice_chat: VoiceChatConfig,
+) -> Result<(), String> {
+    let mut s = state.settings.lock().unwrap();
+    s.voice_chat = voice_chat;
     s.save(&state.config_dir).map_err(|e| e.to_string())
 }
 

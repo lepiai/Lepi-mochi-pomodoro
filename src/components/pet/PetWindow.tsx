@@ -128,6 +128,16 @@ export function PetWindow() {
         listen(EVT.settingsChanged, () => void useAppStore.getState().refreshSettings()),
         listen(EVT.bubbleClear, () => clearPendingBubble()),
         listen<{ on?: boolean }>(EVT.speaking, (e) => setSpeaking(Boolean(e.payload?.on))),
+        listen<{ phase: string; text: string }>(EVT.voiceChatStatus, (e) => {
+          const { phase, text } = e.payload;
+          // 录音/识别/思考阶段给即时反馈；speak 阶段的正文交给气泡正常展示
+          if (phase === "recording" || phase === "recognizing" || phase === "stt" || phase === "think") {
+            showBubble(text || "正在聆听…", "voice_chat");
+          } else if (phase === "error") {
+            showBubble(text, "voice_chat_error");
+          }
+          // done/speak 不重复弹气泡：LLM 回复会走 announce::speak 的 pet://say 事件展示
+        }),
         listen<{ phase: string }>(EVT.finished, (e) => {
           if (e.payload.phase === "focus") flashPose("celebrate", 2500);
         }),

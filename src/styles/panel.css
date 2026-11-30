@@ -1503,6 +1503,54 @@ button {
   word-break: break-all;
 }
 
+/* 语音对话设置 */
+.style-switcher {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.style-chip {
+  padding: 5px 12px;
+  border: 1px solid #e7d8d0;
+  border-radius: 14px;
+  background: #fff;
+  color: #a2817a;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.style-chip:hover {
+  border-color: #d9a89a;
+  color: #c67d68;
+}
+
+.style-chip.active {
+  background: #f5a623;
+  border-color: #f5a623;
+  color: #fff;
+}
+
+.voice-design-box {
+  padding: 10px 12px;
+  margin: 6px 0;
+  background: #fdf7f3;
+  border-radius: 8px;
+  border: 1px solid #f0e2d9;
+}
+
+.voice-design-box .text-input {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.field-label {
+  display: block;
+  font-size: 10px;
+  color: #a2817a;
+  margin-bottom: 3px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

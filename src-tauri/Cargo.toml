@@ -22,10 +22,12 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 chrono = "0.4"
 tokio = { version = "1", features = ["time"] }
 kothok-edge-tts = "0.2"
-rodio = { version = "0.21", features = ["mp3"] }
+rodio = { version = "0.21", features = ["mp3", "flac", "wav"] }
 rand = "0.8"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart"] }
 arboard = "3.4"
+# 语音对话：麦克风录音（按住说话）
+cpal = "0.16"
 
 # 划词翻译：全局鼠标监听 + 模拟 Ctrl+C 复制选中的文本
 [target.'cfg(windows)'.dependencies]

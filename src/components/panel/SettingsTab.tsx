@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { getVersion } from "@tauri-apps/api/app";
 import { settingsApi, uiApi, type Settings } from "../../lib/tauri";
+import { EVT } from "../../lib/events";
 import { useAppStore } from "../../stores/app";
 import { CheckIcon, CloseIcon } from "./icons";
 
@@ -111,6 +112,25 @@ export function SettingsTab() {
   // 翻译相关状态
   const [translateTesting, setTranslateTesting] = useState(false);
   const [translateNote, setTranslateNote] = useState<string>("");
+
+  // 语音对话状态：实时显示录音/识别/说话阶段
+  const [voiceChatPhase, setVoiceChatPhase] = useState<{ phase: string; text: string } | null>(null);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<{ phase: string; text: string }>(EVT.voiceChatStatus, (e) => {
+      if (disposed) return;
+      setVoiceChatPhase({ phase: e.payload.phase, text: e.payload.text });
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     setDraft(settings);
@@ -365,6 +385,92 @@ export function SettingsTab() {
           </button>
         </Row>
         {voiceNote && <p className="form-note">{voiceNote}</p>}
+      </section>
+
+      <section className="card settings-card">
+        <h3 className="section-title">语音对话</h3>
+        <p className="form-note">
+          按住 <strong>Ctrl + 空格</strong> 说话，松开后 Lepi 会回应。短按不会触发。首次使用请在下方开启，并确保已配置翻译/对话用的模型 API Key。
+        </p>
+        <Row label="启用语音对话" desc="开启后全局监听 Ctrl+空格；关闭则完全不响应快捷键。">
+          <Switch
+            checked={draft.voiceChat?.enabled ?? false}
+            onChange={(v) => {
+              patch((d) => ({ ...d, voiceChat: { ...d.voiceChat, enabled: v } }));
+              void settingsApi.voiceChatSetEnabled(v).catch((e) => setError(`语音对话开关失败：${String(e)}`));
+            }}
+          />
+        </Row>
+        <Row label="回复风格" desc="陪伴=温馨共情；聊天=简洁不废话；专家=专业领域口吻。可随时切换，桌宠右键菜单也能快速切。">
+          <div className="style-switcher">
+            {([
+              ["companion", "陪伴"],
+              ["concise", "聊天"],
+              ["expert", "专家"],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                className={`style-chip ${draft.voiceChat?.style === id ? "active" : ""}`}
+                onClick={() => {
+                  patch((d) => ({ ...d, voiceChat: { ...d.voiceChat, style: id } }));
+                  void settingsApi.voiceChatSetStyle(id).catch((e) => setError(`风格切换失败：${String(e)}`));
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </Row>
+        {draft.voiceChat?.style === "expert" && (
+          <Row label="专家领域" desc="告诉 Lepi 你希望它擅长什么领域，回复会围绕这个领域展开。">
+            <input
+              className="text-input"
+              value={draft.voiceChat.expertDomain}
+              placeholder="例如：AI 产品、股票投资、法律"
+              onChange={(e) => patch((d) => ({ ...d, voiceChat: { ...d.voiceChat, expertDomain: e.target.value } }))}
+            />
+          </Row>
+        )}
+        <Row label="语音合成优先" desc="线上 Edge TTS 更快；本地 Qwen3TTS 支持自定义音色，但首次加载约 10 秒。线上失败时自动回落到本地。">
+          <Switch
+            checked={draft.voiceChat?.ttsOnlineFirst ?? true}
+            onChange={(v) => patch((d) => ({ ...d, voiceChat: { ...d.voiceChat, ttsOnlineFirst: v } }))}
+          />
+        </Row>
+        {draft.voiceChat && !draft.voiceChat.ttsOnlineFirst && (
+          <div className="voice-design-box">
+            <p className="form-note">本地音色描述（VoiceDesign 的 instruct，用一句话描述音色）：</p>
+            <label className="field-label">陪伴</label>
+            <input
+              className="text-input"
+              value={draft.voiceChat.voiceCompanion}
+              onChange={(e) => patch((d) => ({ ...d, voiceChat: { ...d.voiceChat, voiceCompanion: e.target.value } }))}
+            />
+            <label className="field-label">聊天</label>
+            <input
+              className="text-input"
+              value={draft.voiceChat.voiceConcise}
+              onChange={(e) => patch((d) => ({ ...d, voiceChat: { ...d.voiceChat, voiceConcise: e.target.value } }))}
+            />
+            <label className="field-label">专家</label>
+            <input
+              className="text-input"
+              value={draft.voiceChat.voiceExpert}
+              onChange={(e) => patch((d) => ({ ...d, voiceChat: { ...d.voiceChat, voiceExpert: e.target.value } }))}
+            />
+          </div>
+        )}
+        {voiceChatPhase && (
+          <p className="form-note">
+            {voiceChatPhase.phase === "recording" && "🔴 正在聆听…"}
+            {voiceChatPhase.phase === "recognizing" && "⏳ 识别中…"}
+            {voiceChatPhase.phase === "stt" && "⏳ 正在听…"}
+            {voiceChatPhase.phase === "think" && `💭 你说：${voiceChatPhase.text}`}
+            {voiceChatPhase.phase === "speak" && `💬 Lepi：${voiceChatPhase.text}`}
+            {voiceChatPhase.phase === "error" && `⚠️ ${voiceChatPhase.text}`}
+            {voiceChatPhase.phase === "done" && "✓ 完成"}
+          </p>
+        )}
       </section>
 
       <section className="card settings-card">

@@ -52,6 +52,15 @@ export interface Settings {
     model: string;
     apiKey: string;
   };
+  voiceChat: {
+    enabled: boolean;
+    style: "companion" | "concise" | "expert";
+    expertDomain: string;
+    ttsOnlineFirst: boolean;
+    voiceCompanion: string;
+    voiceConcise: string;
+    voiceExpert: string;
+  };
   pet: { scale: number; opacity: number; skin: "lepi" | "mochi" };
   window: { x: number | null; y: number | null };
   currentTaskId: number | null;
@@ -100,6 +109,22 @@ export const settingsApi = {
       lastKind: string;
       lastText: string;
     }>("translate_status_get"),
+  // 语音对话：整表保存时 voiceChat 随 Settings 一起落盘；这里提供单独即时生效的命令
+  saveVoiceChat: (voiceChat: Settings["voiceChat"]) =>
+    invoke<void>("settings_save_voice_chat", { voiceChat }),
+  voiceChatSetEnabled: (enabled: boolean) =>
+    invoke<void>("voice_chat_set_enabled", { enabled }),
+  voiceChatSetStyle: (style: string) =>
+    invoke<string>("voice_chat_set_style", { style }),
+  voiceChatClear: () => invoke<void>("voice_chat_clear"),
+  voiceChatStatus: () =>
+    invoke<{
+      enabled: boolean;
+      style: string;
+      recording: boolean;
+      busy: boolean;
+      historyLen: number;
+    }>("voice_chat_get_status"),
 };
 
 export interface VoiceReport {

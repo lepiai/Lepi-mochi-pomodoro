@@ -142,6 +142,11 @@ pub struct VoiceReport {
 /// 音色配置值：`local` 表示强制使用 Windows 本地系统语音（不走在线）
 pub const LOCAL_ENGINE_CHOICE: &str = "local";
 
+/// 轻量日志：没有 AppHandle 的上下文（如语音对话子模块）也能记一行到 stderr
+pub fn log_plain(msg: &str) {
+    eprintln!("[{}] [INFO] {msg}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+}
+
 /// 语音链路日志：写入 config_dir/voice.log，release 下也能事后排查
 pub fn log(app: &AppHandle, level: &str, msg: &str) {
     let line = format!(
@@ -243,6 +248,26 @@ pub(crate) async fn speak(
 ) -> Result<VoiceReport, String> {
     let _speak_guard = SPEAK_LOCK.lock().await;
     speak_locked(app, text, voice, volume, force_edge, clear_bubble).await
+}
+
+/// 语音对话专用：播放已经合成好的音频字节（本地 Qwen3TTS 的 flac / mp3 等）。
+/// 走同一把 SPEAK_LOCK，与阶段播报、划词翻译串行，避免抢音频设备。
+pub async fn speak_bytes(app: &AppHandle, audio: Vec<u8>, volume: f64, engine: &str) -> Result<VoiceReport, String> {
+    let started = std::time::Instant::now();
+    let _speak_guard = SPEAK_LOCK.lock().await;
+    let bytes = audio.len();
+    let _ = app.emit("pet://speaking", serde_json::json!({"on": true}));
+    let playback = tauri::async_runtime::spawn_blocking(move || player::play_mp3(audio, volume)).await;
+    let _ = app.emit("pet://speaking", serde_json::json!({"on": false}));
+    match playback {
+        Ok(Ok(())) => {
+            let ms = started.elapsed().as_millis() as u64;
+            log(app, "INFO", &format!("engine={engine} 对话音频播放完成 bytes={bytes} 用时={ms}ms"));
+            Ok(VoiceReport { engine: engine.to_string(), voice: engine.to_string(), ms })
+        }
+        Ok(Err(e)) => Err(format!("对话音频播放失败: {e}")),
+        Err(e) => Err(format!("对话音频播放线程异常: {e}")),
+    }
 }
 
 /// 调用方已持有 SPEAK_LOCK 时使用（阶段播报会把提示音和语音作为整段串行）
