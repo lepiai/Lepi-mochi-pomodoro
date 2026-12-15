@@ -31,7 +31,20 @@
 | 语音播报 | Edge Read Aloud 在线神经语音（vendor 的 `kothok-edge-tts`）+ Windows SAPI 本地兜底 |
 | 语音对话 | 全局键盘钩子 + cpal 录音 + Whisper(SLT) / Qwen3-TTS（本地 ComfyUI，地址可选且由用户填写）+ OpenAI 兼容大模型 API |
 
+## 下载安装（无需编译）
+
+不想从源码构建的话，直接去 [Releases 页面](https://github.com/lepiai/Lepi-mochi-pomodoro/releases) 下载最新版本：
+
+- **安装包**：`Mochi-Pomodoro-v*-setup.exe`（NSIS），双击安装即可（推荐）。
+- **免安装版**：`Mochi-Pomodoro-v0.2.0-x64.exe`，下载后双击运行，不写注册表、不留安装目录，方便随身体验。
+- 两者都**仅支持 Windows 10 / 11（x64）**；核心功能（桌宠、番茄钟、任务、统计、语音播报）开箱即用、离线可玩。
+- 首次运行若被 SmartScreen 拦截，选择「更多信息 → 仍要运行」（程序未做代码签名）。
+- 语音对话、在线识别/合成需要在设置里自行填写大模型 API Key；不填也能用系统语音完成播报。
+- 安装包由 GitHub Actions 在云端构建并发布；免安装 exe 为本地 release 构建产物。
+
 ## 环境要求
+
+以下仅在你**想从源码自己构建**时才需要：
 
 - **Windows 10 / 11（x64）**
 - **Node.js 20.19+ 或 22.12+**（Vite 7 的最低要求，推荐 22 LTS）
