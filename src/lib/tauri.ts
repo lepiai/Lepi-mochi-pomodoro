@@ -57,6 +57,7 @@ export interface Settings {
     style: "companion" | "concise" | "expert";
     expertDomain: string;
     ttsOnlineFirst: boolean;
+    comfyUrl: string;
     voiceCompanion: string;
     voiceConcise: string;
     voiceExpert: string;
@@ -117,6 +118,8 @@ export const settingsApi = {
   voiceChatSetStyle: (style: string) =>
     invoke<string>("voice_chat_set_style", { style }),
   voiceChatClear: () => invoke<void>("voice_chat_clear"),
+  // 设置面板：探测当前填写的本地 ComfyUI 地址是否可用
+  voiceChatComfyTest: () => invoke<string>("voice_chat_comfy_test"),
   // 面板测试按钮：点一下开始录音、再点一下结束，绕开全局快捷键
   voiceChatRecordToggle: () => invoke<boolean>("voice_chat_record_toggle"),
   voiceChatStatus: () =>

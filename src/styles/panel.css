@@ -1569,6 +1569,23 @@ button {
   margin-bottom: 3px;
 }
 
+.comfy-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+}
+
+.comfy-row .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.comfy-row .test-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

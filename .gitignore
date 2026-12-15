@@ -8,4 +8,10 @@ src-tauri/vendor/*/target/
 samples/
 shots/
 _evidence/
+.workbuddy/
 .cargo/config.toml
+/*.ps1
+CODEBUDDY.md
+MIGRATION.md
+tools/
+PRD_桌宠AI增强_v1.1_贴合现状.md

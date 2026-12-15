@@ -134,6 +134,8 @@ pub struct VoiceChatConfig {
     pub expert_domain: String,
     /// TTS 是否优先线上 Edge TTS；false 则直接用本地 Qwen3TTS
     pub tts_online_first: bool,
+    /// 本地 ComfyUI 服务地址（用户在设置面板填写；留空则只用线上/SAPI，不内置固定 IP）
+    pub comfy_url: String,
     /// 本地 TTS 音色描述（VoiceDesign 的 instruct），三种风格各一套
     pub voice_companion: String,
     pub voice_concise: String,
@@ -147,6 +149,7 @@ impl Default for VoiceChatConfig {
             style: ChatStyle::Companion,
             expert_domain: "AI 产品与自媒体".into(),
             tts_online_first: true,
+            comfy_url: String::new(),
             voice_companion: "年轻女性，温柔可爱，语速适中".into(),
             voice_concise: "年轻女性，干练清爽，语速稍快".into(),
             voice_expert: "成熟女性，沉稳专业，语速适中".into(),
@@ -221,8 +224,8 @@ async fn stt_online(cfg: &Translate, wav: &[u8]) -> Result<String, String> {
 }
 
 /// 本地 STT：ComfyUI Whisper
-async fn stt_local(wav: Vec<u8>) -> Result<String, String> {
-    let name = comfy::upload_audio(wav, "voice_chat_input.wav").await?;
+async fn stt_local(comfy_url: &str, wav: Vec<u8>) -> Result<String, String> {
+    let name = comfy::upload_audio(comfy_url, wav, "voice_chat_input.wav").await?;
     let client_id = format!("mochi-stt-{}", std::process::id());
     let prompt = json!({
         "1": {"class_type": "LoadAudio", "inputs": {"audio": name}},
@@ -232,13 +235,13 @@ async fn stt_local(wav: Vec<u8>) -> Result<String, String> {
         }},
         "3": {"class_type": "ShowText|pysssss", "inputs": {"text": ["2", 0]}}
     });
-    let pid = comfy::submit_prompt(prompt, &client_id).await?;
-    let entry = comfy::wait_history(&pid).await?;
+    let pid = comfy::submit_prompt(comfy_url, prompt, &client_id).await?;
+    let entry = comfy::wait_history(comfy_url, &pid).await?;
     comfy::extract_text(&entry, "3")
 }
 
-/// STT 统一入口：线上优先，失败回落本地
-pub async fn speech_to_text(cfg: &Translate, wav: Vec<u8>) -> Result<String, String> {
+/// STT 统一入口：线上优先，失败回落本地（未配置 ComfyUI 地址时给出明确提示）
+pub async fn speech_to_text(cfg: &Translate, comfy_url: &str, wav: Vec<u8>) -> Result<String, String> {
     match stt_online(cfg, &wav).await {
         Ok(text) => {
             announce::log_plain("STT engine=online(paraformer)");
@@ -246,7 +249,12 @@ pub async fn speech_to_text(cfg: &Translate, wav: Vec<u8>) -> Result<String, Str
         }
         Err(e) => {
             announce::log_plain(&format!("线上 STT 失败({e})，回落本地 Whisper"));
-            stt_local(wav).await
+            if comfy_url.trim().is_empty() {
+                return Err(format!(
+                    "线上语音识别失败（{e}），且未配置本地 ComfyUI 地址。请在「设置 → 语音对话 → 本地 ComfyUI 地址」填写后重试，或在「屏幕取词翻译」里填写大模型 API Key 使用线上识别"
+                ));
+            }
+            stt_local(comfy_url, wav).await
         }
     }
 }
@@ -302,7 +310,7 @@ async fn llm_reply(cfg: &Translate, style: ChatStyle, domain: &str, history: &[C
 }
 
 /// 本地 TTS：ComfyUI Qwen3TTS VoiceDesign（1.7B）
-async fn tts_local(text: &str, instruct: &str) -> Result<Vec<u8>, String> {
+async fn tts_local(comfy_url: &str, text: &str, instruct: &str) -> Result<Vec<u8>, String> {
     let client_id = format!("mochi-tts-{}", std::process::id());
     let prompt = json!({
         "1": {"class_type": "FB_Qwen3TTSVoiceDesign", "inputs": {
@@ -323,10 +331,10 @@ async fn tts_local(text: &str, instruct: &str) -> Result<Vec<u8>, String> {
         }},
         "2": {"class_type": "PreviewAudio", "inputs": {"audio": ["1", 0]}}
     });
-    let pid = comfy::submit_prompt(prompt, &client_id).await?;
-    let entry = comfy::wait_history(&pid).await?;
+    let pid = comfy::submit_prompt(comfy_url, prompt, &client_id).await?;
+    let entry = comfy::wait_history(comfy_url, &pid).await?;
     let (filename, subfolder, kind) = comfy::extract_audio(&entry, "2")?;
-    comfy::fetch_audio(&filename, &subfolder, &kind).await
+    comfy::fetch_audio(comfy_url, &filename, &subfolder, &kind).await
 }
 
 /// TTS 统一入口：按配置决定线上优先还是本地优先。
@@ -348,18 +356,22 @@ async fn text_to_speech(app: &AppHandle, text: &str, cfg: &VoiceChatConfig, sett
         }
     }
 
-    // 2) 本地 Qwen3TTS（自定义音色）
+    // 2) 本地 Qwen3TTS（自定义音色）——未配置地址时直接跳过，不空等超时
     let instruct = match cfg.style {
         ChatStyle::Companion => &cfg.voice_companion,
         ChatStyle::Concise => &cfg.voice_concise,
         ChatStyle::Expert => &cfg.voice_expert,
     };
-    match tts_local(text, instruct).await {
-        Ok(audio) => {
-            announce::speak_bytes(app, audio, volume, "local:qwen3tts").await?;
-            return Ok("local:qwen3tts".into());
+    if cfg.comfy_url.trim().is_empty() {
+        announce::log_plain("未配置本地 ComfyUI 地址，跳过 Qwen3TTS，最终回落 Windows 系统语音");
+    } else {
+        match tts_local(&cfg.comfy_url, text, instruct).await {
+            Ok(audio) => {
+                announce::speak_bytes(app, audio, volume, "local:qwen3tts").await?;
+                return Ok("local:qwen3tts".into());
+            }
+            Err(e) => announce::log_plain(&format!("本地 Qwen3TTS 失败({e})，最终回落 Windows 系统语音")),
         }
-        Err(e) => announce::log_plain(&format!("本地 Qwen3TTS 失败({e})，最终回落 Windows 系统语音")),
     }
 
     // 3) 最终兜底：SAPI（announce::speak 内部已有本地回落）
@@ -384,7 +396,7 @@ pub async fn run_conversation(app: AppHandle, wav: Vec<u8>) -> Result<String, St
     // 1. STT
     announce::log(&app, "VC", "阶段1 STT 开始");
     let _ = app.emit("voice_chat://status", json!({"phase": "stt", "text": "识别中…"}));
-    let user_text = speech_to_text(&translate_cfg, wav).await?;
+    let user_text = speech_to_text(&translate_cfg, &cfg.comfy_url, wav).await?;
     announce::log(&app, "VC", &format!("STT 结果: {user_text}"));
     if user_text.is_empty() {
         return Err("没听清，请再说一次".into());
@@ -466,4 +478,15 @@ pub fn voice_chat_get_status(app: AppHandle) -> Result<Value, String> {
 pub fn voice_chat_clear(app: AppHandle) -> Result<(), String> {
     clear_history(&app);
     Ok(())
+}
+
+/// 设置面板「测试连接」：用当前填写的地址探测本地 ComfyUI，5 秒内给出明确结果。
+#[tauri::command]
+pub async fn voice_chat_comfy_test(app: AppHandle) -> Result<String, String> {
+    let url = {
+        let s = app.state::<AppState>();
+        let guard = s.settings.lock().unwrap();
+        guard.voice_chat.comfy_url.clone()
+    };
+    comfy::probe(&url).await
 }

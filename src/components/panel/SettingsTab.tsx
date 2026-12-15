@@ -116,6 +116,8 @@ export function SettingsTab() {
   // 语音对话状态：实时显示录音/识别/说话阶段
   const [voiceChatPhase, setVoiceChatPhase] = useState<{ phase: string; text: string } | null>(null);
   const [voiceRecTesting, setVoiceRecTesting] = useState(false);
+  const [comfyTesting, setComfyTesting] = useState(false);
+  const [comfyNote, setComfyNote] = useState("");
 
   const toggleVoiceRecord = async () => {
     setVoiceRecTesting(true);
@@ -125,6 +127,23 @@ export function SettingsTab() {
       setError(`录音测试失败：${String(e)}`);
     } finally {
       setVoiceRecTesting(false);
+    }
+  };
+
+  // 本地 ComfyUI：先把输入框里的地址即时落盘，再探测连通性（5 秒内出结果）
+  const testComfy = async () => {
+    if (!draft?.voiceChat) return;
+    setComfyTesting(true);
+    setComfyNote("");
+    setError("");
+    try {
+      await settingsApi.saveVoiceChat(draft.voiceChat);
+      const msg = await settingsApi.voiceChatComfyTest();
+      setComfyNote(`✅ ${msg}`);
+    } catch (e) {
+      setComfyNote(`❌ ${String(e)}`);
+    } finally {
+      setComfyTesting(false);
     }
   };
 
@@ -404,6 +423,35 @@ export function SettingsTab() {
         <p className="form-note">
           按住 <strong>Ctrl + ~</strong>（数字 1 左边、Tab 上方的波浪键）说话，松开后 Lepi 会回应。短按不会触发。这个组合不撞输入法，中文/英文状态都能用；若仍无效，用下方按钮测试：点一下开始录音，再点一下结束。
         </p>
+        <Row
+          label="本地 ComfyUI 地址（可选）"
+          desc="仅用于本地语音识别/合成兜底；留空则只用线上服务，不会等待本地连接。填写后请点「测试连接」确认可用。"
+        >
+          <div className="comfy-row">
+            <input
+              className="text-input"
+              type="text"
+              placeholder="http://127.0.0.1:7861"
+              value={draft.voiceChat?.comfyUrl ?? ""}
+              onChange={(e) => {
+                const vc = { ...(draft.voiceChat as NonNullable<Settings["voiceChat"]>), comfyUrl: e.target.value };
+                patch((d) => ({ ...d, voiceChat: vc }));
+              }}
+              onBlur={() => {
+                if (draft.voiceChat) void settingsApi.saveVoiceChat(draft.voiceChat).catch((e) => setError(`地址保存失败：${String(e)}`));
+              }}
+            />
+            <button className="test-btn" onClick={() => void testComfy()} disabled={comfyTesting}>
+              {comfyTesting ? "测试中…" : "测试连接"}
+            </button>
+          </div>
+        </Row>
+        {(comfyNote || !(draft.voiceChat?.comfyUrl ?? "").trim()) && (
+          <p className="form-note">
+            {comfyNote ||
+              "未配置本地地址也能用：在下方「屏幕取词翻译」里填写大模型 API Key 即可走线上识别与对话；语音合成默认走在线 Edge TTS。"}
+          </p>
+        )}
         <Row label="录音测试" desc="绕开快捷键，直接测麦克风→识别→对话→播报全链路；按钮点一下开始、再点一下结束。">
           <button
             className={`test-btn ${voiceChatPhase?.phase === "recording" ? "is-recording" : ""}`}

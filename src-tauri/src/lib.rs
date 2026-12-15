@@ -142,6 +142,7 @@ pub fn run() {
             voice_chat::voice_chat_set_style,
             voice_chat::voice_chat_get_status,
             voice_chat::voice_chat_clear,
+            voice_chat::voice_chat_comfy_test,
             voice_chat::hotkey::voice_chat_record_toggle,
             commands::panel_show,
             commands::panel_hide,
