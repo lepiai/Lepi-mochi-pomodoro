@@ -35,7 +35,7 @@
 
 不想从源码构建的话，直接去 [Releases 页面](https://github.com/lepiai/Lepi-mochi-pomodoro/releases) 下载最新版本：
 
-- **安装包**：`Mochi-Pomodoro-v*-setup.exe`（NSIS），双击安装即可（推荐）。
+- **安装包**：文件名以 `_setup.exe` 结尾（如 `Mochi.Pomodoro_0.2.0_x64-setup.exe`，NSIS 构建），双击安装即可（推荐）。
 - **免安装版**：`Mochi-Pomodoro-v0.2.0-x64.exe`，下载后双击运行，不写注册表、不留安装目录，方便随身体验。
 - 两者都**仅支持 Windows 10 / 11（x64）**；核心功能（桌宠、番茄钟、任务、统计、语音播报）开箱即用、离线可玩。
 - 首次运行若被 SmartScreen 拦截，选择「更多信息 → 仍要运行」（程序未做代码签名）。
