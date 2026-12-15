@@ -186,5 +186,4 @@ git-fetch-with-cli = true
 │  ├─ examples/voice_probe.rs             # 语音链路探针
 │  ├─ src/                                # 计时、SQLite、设置、播报、托盘
 │  └─ vendor/kothok-edge-tts/             # 打了 v2 鉴权补丁的上游 crate（勿删）
-
 ```
